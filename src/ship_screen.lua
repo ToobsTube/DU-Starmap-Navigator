@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - SCREEN VERSION v2.3.2
+-- NAVIGATOR SHIP - SCREEN VERSION v2.3.3
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -535,7 +535,7 @@ do
   if not screen then system.print("[NAV] WARNING: no Screen Unit detected — this is the screen version, link one") end
 end
 
-local VERSION="v2.3.2"
+local VERSION="v2.3.3"
 Atlas        =nil
 CustomAtlas ="atlas"   --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
@@ -654,7 +654,7 @@ function TabAddWP(name,posStr,tab,here,h)
     if wp.n:lower()==name:lower() then
       wp.c=posStr
       if here then wp.h=h end
-      if NavTarget and NavTarget.t=="wp" and NavTarget.n:lower()==name:lower() then NavTarget.c=posStr; UpdateWaypoint() end
+      if NavTarget and NavTarget.t=="wp" and NavTarget.n:lower()==name:lower() then NavTarget.c=posStr; if NavTarget.held then LastMapWP=posStr else UpdateWaypoint() end end
       SaveData(); SetStatus("Updated: "..wp.n); return true
     end
   end
@@ -924,6 +924,30 @@ end
 function ClearWaypoint()
   NavTarget=nil; LastMapWP=nil; ClearMapWaypoint(); SaveData()
 end
+-- Startup: the saved target is only shown in Navigator ("held"). It is not put
+-- on the map or sent to a flight script until the player picks it again, so a
+-- restart never overrides a destination set some other way. If the ship is
+-- already there (arrived before the PB was stopped), it is cleared instead.
+ARRIVED_DIST=200  -- metres; small so nearby WPs (e.g. 1 km apart at a base) are kept
+function RestoreWaypoint()
+  if not (NavTarget and NavTarget.c and NavTarget.c~="") then return end
+  local d=CalcDist(GetCurrentPos(),ParsePos(NavTarget.c))
+  local lastStop=NavTarget.t~="route" or (NavTarget.stopIdx or 1)>=(NavTarget.stopTotal or 1)
+  if d and d<ARRIVED_DIST and lastStop then
+    system.print("[NAV] Already at "..(NavTarget.n or "target").." - nav cleared")
+    NavTarget=nil; LastMapWP=nil; SaveData(); return
+  end
+  NavTarget.held=true; LastMapWP=NavTarget.c  -- LastMapWP: stops the timer pushing it to the map
+  system.print("[NAV] Saved target: "..(NavTarget.n or "?").." (not on map - pick it again to fly there)")
+end
+-- Picking the held route again resumes at the saved stop instead of stop 1
+function HeldRouteStop(name,tab,startStop)
+  local h=NavTarget
+  if h and h.held and h.t=="route" and h.tab==tab and h.n:lower()==name:lower() and (startStop or 1)==1 then
+    return h.stopIdx
+  end
+  return startStop
+end
 
 -- ::pos{} of an atlas body's centre by its (English) name, or nil.
 function AtlasBodyPos(name)
@@ -974,7 +998,8 @@ function SetNavRoute(name,tab,startStop)
   for _,r in ipairs(list) do
     if r.n:lower()==name:lower() then
       if #r.pts==0 then SetStatus("Route has no stops") return false end
-      local idx=startStop or 1
+      local idx=HeldRouteStop(r.n,tab,startStop) or 1
+      if idx>#r.pts then idx=1 end
       NavTarget={t="route",n=r.n,c=r.pts[idx].c,tab=tab,stopIdx=idx,stopTotal=#r.pts}
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
@@ -993,7 +1018,7 @@ function NextStop()
     if r.n:lower()==NavTarget.n:lower() then
       local idx=NavTarget.stopIdx+1
       if idx>#r.pts then SetStatus("Already at last stop ("..r.n..")") return end
-      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts
+      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts; NavTarget.held=nil
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
       SendAutopilot(stopLabel, r.pts[idx].c, r.pts[idx].h)
@@ -1009,7 +1034,7 @@ function PrevStop()
     if r.n:lower()==NavTarget.n:lower() then
       local idx=NavTarget.stopIdx-1
       if idx<1 then SetStatus("Already at first stop") return end
-      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts
+      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts; NavTarget.held=nil
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
       SendAutopilot(stopLabel, r.pts[idx].c, r.pts[idx].h)
@@ -1124,7 +1149,7 @@ function BuildScreenScript()
   local wps    = GetTabWPs()
   local routes = GetTabRoutes()
   local ni     = NavTarget
-  local nName  = ni and ni.n   or ""
+  local nName  = ni and (ni.n..(ni.held and " (saved)" or "")) or ""
   local nDist  = "---"
   local nCoord = ni and ni.c   or ""
   local nType  = ni and ni.t   or ""
@@ -2101,7 +2126,7 @@ UpdateChannels()
 if navdatabank then system.print("[NAV] Flight-script bank=OK") end
 unit.setTimer("nav_tick",1)
 unit.setTimer("screen_poll",0.05)
-UpdateWaypoint()
+RestoreWaypoint()
 -- Title-only panel so players can tell what's running. Lua can't rename the
 -- element, so the board's own widget (titled with the PB's in-game name) is
 -- hidden instead. pcall: a widget failure must never stop the PB.
@@ -2140,7 +2165,7 @@ event=onTimer(tag)
 args="nav_tick"
 ]]
 CurrentPos=GetCurrentPos()
-if AutoFly and NavTarget and NavTarget.t=="route" and CurrentPos then
+if AutoFly and NavTarget and not NavTarget.held and NavTarget.t=="route" and CurrentPos then
   local tp=ParsePos(NavTarget.c)
   if tp then
     local dist=CalcDist(CurrentPos,tp)
@@ -2539,7 +2564,7 @@ end
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════════════")
-  system.print("  NAVIGATOR v2.3.2  CHAT COMMANDS  (nhelp)")
+  system.print("  NAVIGATOR v2.3.3  CHAT COMMANDS  (nhelp)")
   system.print("═══════════════════════════════════════")
   system.print("── Waypoints ─────────────────────────")
   system.print("add NAME           save current pos as WP")

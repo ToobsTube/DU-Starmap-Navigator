@@ -1,4 +1,4 @@
-# DU Starmap Navigator v2.3.2 — Setup & User Guide
+# DU Starmap Navigator v2.3.3 — Setup & User Guide
 
 ## Overview
 
@@ -261,6 +261,8 @@ Click **SETTINGS** in the footer. The panel shows the version, ship ID, base cha
 
 ### Map marker
 When you navigate to a waypoint, route stop, or body, Navigator sets it as your DU map destination once. After that it leaves the map alone, so you can set your own destination at any time without clearing nav. Click NAV / NEXT STOP again to put Navigator's target back on the map.
+
+**After a restart** (both ship versions), Navigator remembers your last target but does not put it back on the map or send it to your flight script. It shows as **(saved)** until you pick it again, so a restart never replaces a destination you set some other way. Picking a saved route again resumes at the stop you were on. If the ship is already within 200 m of the saved target (you arrived before stopping the PB), the target is cleared instead and chat shows `[NAV] Already at NAME - nav cleared`.
 
 ### Guided Chat Buttons
 

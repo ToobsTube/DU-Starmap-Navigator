@@ -1,8 +1,15 @@
-# DU Starmap Navigator v2.3.2
+# DU Starmap Navigator v2.3.3
 
 A waypoint and route navigation system for **Dual Universe** built on Programming Boards. Save locations, build multi-stop routes, share waypoints with your org, and calculate realistic travel times — all from a screen UI or an AR HUD.
 
 ---
+
+## What's new in v2.3.3
+
+- **Restarting the PB no longer resets your destination** — on both ship versions, the last target is remembered but not put back on the map or sent to your flight script. It shows as **(saved)** until you pick it again, so a destination you set on the map (or in your flight script) survives a restart. Picking a saved route again resumes at the stop you were on, and Auto Fly ignores a saved target until you pick it.
+- **Arrived targets clear themselves** — if the ship is within 200 m of the saved target when the PB starts, it's cleared (`[NAV] Already at NAME - nav cleared`) instead of marking the spot you're parked at.
+
+Upgrading from v2.3.2: re-import your ship PBs. The base PBs only changed their version number. Links and saved waypoints, routes, and themes are kept.
 
 ## What's new in v2.3.2
 
@@ -62,11 +69,11 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 | File | Purpose |
 |------|---------|
-| Navigator_Ship_Screen_v2.3.2.txt | Ship PB — clickable screen UI |
-| Navigator_Ship_NoScreen_v2.3.2.txt | Ship PB — AR HUD, no screen required |
-| Navigator_Base_v2.3.2.txt | Personal base PB |
-| Navigator_OrgBase_Admin_v2.3.2.txt | Org base — admin and editing |
-| Navigator_OrgBase_Sync_v2.3.2.txt | Org base — serves waypoints to ships |
+| Navigator_Ship_Screen_v2.3.3.txt | Ship PB — clickable screen UI |
+| Navigator_Ship_NoScreen_v2.3.3.txt | Ship PB — AR HUD, no screen required |
+| Navigator_Base_v2.3.3.txt | Personal base PB |
+| Navigator_OrgBase_Admin_v2.3.3.txt | Org base — admin and editing |
+| Navigator_OrgBase_Sync_v2.3.3.txt | Org base — serves waypoints to ships |
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
@@ -76,7 +83,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ### Personal use (ship + base)
 
-1. Import `Navigator_Base_v2.3.2.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
+1. Import `Navigator_Base_v2.3.3.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
 
 2. Import your chosen ship PB. Slots are **auto-detected** here too — link the required elements to any of the PB's slots, in any order:
 

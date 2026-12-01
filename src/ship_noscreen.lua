@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.2
+-- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.3
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -793,7 +793,7 @@ do
   system.print("[NAV] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.2"
+local VERSION="v2.3.3"
 CustomAtlas  ="atlas"  --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
 CalcSpeed   =0        --export: Time Calc max speed in space in km/h. 0 = auto-detect your ship's actual max speed. Set a value to plan at a slower cruise speed instead (e.g. to save fuel).
@@ -907,7 +907,7 @@ function AddWP(name,posStr,here,h)
     if wp.n:lower()==name:lower() then
       wp.c=posStr
       if here then wp.h=h end
-      if NavTarget and NavTarget.t=="wp" and NavTarget.n:lower()==name:lower() then NavTarget.c=posStr; UpdateWaypoint() end
+      if NavTarget and NavTarget.t=="wp" and NavTarget.n:lower()==name:lower() then NavTarget.c=posStr; if NavTarget.held then LastMapWP=posStr else UpdateWaypoint() end end
       SaveData(); SetStatus("Updated: "..wp.n); return true
     end
   end
@@ -1123,6 +1123,30 @@ end
 function ClearWaypoint()
   NavTarget=nil; LastMapWP=nil; ClearMapWaypoint(); SaveData()
 end
+-- Startup: the saved target is only shown in Navigator ("held"). It is not put
+-- on the map or sent to a flight script until the player picks it again, so a
+-- restart never overrides a destination set some other way. If the ship is
+-- already there (arrived before the PB was stopped), it is cleared instead.
+ARRIVED_DIST=200  -- metres; small so nearby WPs (e.g. 1 km apart at a base) are kept
+function RestoreWaypoint()
+  if not (NavTarget and NavTarget.c and NavTarget.c~="") then return end
+  local d=CalcDist(GetCurrentPos(),ParsePos(NavTarget.c))
+  local lastStop=NavTarget.t~="route" or (NavTarget.stopIdx or 1)>=(NavTarget.stopTotal or 1)
+  if d and d<ARRIVED_DIST and lastStop then
+    system.print("[NAV] Already at "..(NavTarget.n or "target").." - nav cleared")
+    NavTarget=nil; LastMapWP=nil; SaveData(); return
+  end
+  NavTarget.held=true; LastMapWP=NavTarget.c  -- LastMapWP: stops the timer pushing it to the map
+  system.print("[NAV] Saved target: "..(NavTarget.n or "?").." (not on map - pick it again to fly there)")
+end
+-- Picking the held route again resumes at the saved stop instead of stop 1
+function HeldRouteStop(name,tab,startStop)
+  local h=NavTarget
+  if h and h.held and h.t=="route" and h.tab==tab and h.n:lower()==name:lower() and (startStop or 1)==1 then
+    return h.stopIdx
+  end
+  return startStop
+end
 
 function SendAutopilot(name, coords, hdg)
   if not coords or coords=="" then return end
@@ -1156,7 +1180,8 @@ function SetNavRoute(name,startStop)
   for _,r in ipairs(ContextRoutes()) do
     if r.n:lower()==name:lower() then
       if #r.pts==0 then SetStatus("Route has no stops") return false end
-      local idx=startStop or 1
+      local idx=HeldRouteStop(r.n,ContextTabIdx(),startStop) or 1
+      if idx>#r.pts then idx=1 end
       NavTarget={t="route",n=r.n,c=r.pts[idx].c,tab=ContextTabIdx(),stopIdx=idx,stopTotal=#r.pts}
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
@@ -1176,7 +1201,7 @@ function NextStop()
     if r.n:lower()==NavTarget.n:lower() then
       local idx=NavTarget.stopIdx+1
       if idx>#r.pts then SetStatus("Already at last stop") return end
-      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts
+      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts; NavTarget.held=nil
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
       SendAutopilot(stopLabel, r.pts[idx].c, r.pts[idx].h)
@@ -1193,7 +1218,7 @@ function PrevStop()
     if r.n:lower()==NavTarget.n:lower() then
       local idx=NavTarget.stopIdx-1
       if idx<1 then SetStatus("Already at first stop") return end
-      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts
+      NavTarget.stopIdx=idx; NavTarget.c=r.pts[idx].c; NavTarget.stopTotal=#r.pts; NavTarget.held=nil
       SaveData(); UpdateWaypoint()
       local stopLabel=r.n.." stop "..idx.."/"..#r.pts
       SendAutopilot(stopLabel, r.pts[idx].c, r.pts[idx].h)
@@ -1402,7 +1427,7 @@ function GetSubItems()
       local tp=ParsePos(NavTarget.c); local cp=GetCurrentPos()
       local dist=tp and cp and CalcDist(cp,tp) or nil
       local t=dist and CalcTravelTime(dist) or nil
-      local row=string.format("TARGET: %s  →  %s", NavTarget.n:sub(1,16), t and FormatTime(t) or "---")
+      local row=string.format("TARGET: %s%s  →  %s", NavTarget.n:sub(1,16), NavTarget.held and " (saved)" or "", t and FormatTime(t) or "---")
       table.insert(items,{type="info",label=row,highlight=true})
     else
       table.insert(items,{type="info",label="No nav target set"})
@@ -1621,7 +1646,7 @@ function DrawHUD()
       local wps=ContextWPs()
       for _,wp in ipairs(wps) do if wp.n:lower()==NavTarget.n:lower() and wp.lk then lkTag=string.format(' <span style="color:%s">[LK]</span>',cA); break end end
     end
-    h[#h+1]=string.format('<div class="nav">&#9658; %s: %s%s%s &nbsp; %s</div>', lbl, NavTarget.n:sub(1,20), si2, lkTag, dist)
+    h[#h+1]=string.format('<div class="nav">&#9658; %s: %s%s%s%s &nbsp; %s</div>', lbl, NavTarget.n:sub(1,20), si2, NavTarget.held and " (saved)" or "", lkTag, dist)
   else
     h[#h+1]='<div class="nav" style="color:rgb(65,85,115);">&#9658; No target</div>'
   end
@@ -1833,7 +1858,7 @@ Palette=DeriveTheme(ThemeSlots)
 UpdateChannels()
 if navdatabank then system.print("[NAV] Flight-script bank=OK") end
 unit.setTimer("nav_tick",5)
-UpdateWaypoint()
+RestoreWaypoint()
 if screen then
   screen.activate()
   DrawPickerScreen()
@@ -1880,7 +1905,7 @@ slot=-1
 event=onTimer(tag)
 args="nav_tick"
 ]]
-if AutoFly and NavTarget and NavTarget.t=="route" then
+if AutoFly and NavTarget and not NavTarget.held and NavTarget.t=="route" then
   local cp=GetCurrentPos()
   local tp=cp and ParsePos(NavTarget.c)
   if tp then
@@ -2216,7 +2241,7 @@ local t=Trim(text); local lo=t:lower()
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════")
-  system.print("  NAVIGATOR v2.3.2  (No Screen)")
+  system.print("  NAVIGATOR v2.3.3  (No Screen)")
   system.print("═══════════════════════════════")
   system.print("add NAME              save a WP where your ship is now")
   system.print("add NAME ::pos{..}    save a WP at those coordinates")
