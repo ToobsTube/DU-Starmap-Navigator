@@ -90,6 +90,8 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ## Quick Start
 
+**Playing on The Consortium (CG)?** You can get every board in-game from ScriptRepo instead of downloading it: open the **PUBLIC** tab, pick a `toobstube/navigator_...` collection, click **COPY JSON** and paste it onto your programming board. Most updates then arrive by themselves. See *Get It from ScriptRepo* in [INSTRUCTIONS.md](INSTRUCTIONS.md).
+
 ### Personal use (ship + base)
 
 1. Import `Navigator_Base_v2.3.4.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.

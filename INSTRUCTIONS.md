@@ -48,6 +48,41 @@ You need TWO programming boards at the base:
 
 ---
 
+## Get It from ScriptRepo
+
+On **The Consortium (CG)** server you can get every Navigator board in-game, with no download from GitHub. Your board gets a small loader, which fetches Navigator from ScriptRepo each time it starts. After that, most updates reach you without pasting anything again.
+
+On a server without ScriptRepo, or without Navigator's collections, use the `.txt` files from the release ZIP instead. Both kinds work the same and sync with each other.
+
+| Collection | Board |
+|------------|-------|
+| `toobstube/navigator_screen` | Ship PB with a screen |
+| `toobstube/navigator_noscreen` | Ship PB with a heads-up menu, no screen needed |
+| `toobstube/navigator_base` | Personal base PB |
+| `toobstube/navigator_orgbase_admin` | Org base admin PB |
+| `toobstube/navigator_orgbase_sync` | Org base sync PB |
+
+### Install
+
+1. Open ScriptRepo (the **Lua Library Manager** window) and go to the **PUBLIC** tab.
+2. Select the collection for the board you want and click **COPY JSON**.
+3. Right-click your programming board and choose **Advanced → Paste Lua configuration from clipboard**.
+4. Link its elements (see [Slot Connections](#slot-connections)) and check its settings (see [Export Parameters](#export-parameters-right-click-pb--edit-lua-parameters)).
+5. Turn the board on. Lua chat shows `[NAV] Loading Navigator from ScriptRepo...`, then the normal start-up lines.
+
+The CG ship loaders use the server's own atlas (`consortium/atlas`), so you don't need an atlas file.
+
+### Switching a board you already have
+
+Paste the loader over the old script and keep the same links. Waypoints, routes, themes, whitelists and the org's name and channel are saved on the databank, so they stay. Export parameters go back to their defaults, so set any you had changed. On the personal base and ships, that includes `BaseChannel` if yours isn't `NavBase`.
+
+### Updates
+
+- Updates arrive when you log in. If one has just come out, relog and restart the board.
+- Now and then an update needs a new loader. The release notes will say so. Click **COPY JSON** and paste it again.
+
+---
+
 ## Slot Connections
 
 All five PBs use **slot auto-detection** — link the elements they need to any of the PB's slots, in any order. At startup, each script probes every linked element and figures out what it is; there's no fixed slot-number table to follow.
@@ -650,6 +685,11 @@ Clears all data from any number of linked databanks. Link one or more databanks 
 **Screen clicks don't work**
 - Make sure you imported the correct `.txt` file into the PB (not copy-pasted into the screen).
 - Check the startup console line — the Screen Unit should show up as `screen`, not `unrecognized` or missing.
+
+**ScriptRepo version doesn't start**
+- `ScriptRepo isn't on this server`: use the `.txt` file from the release ZIP instead.
+- `No answer from ScriptRepo yet - asking again`: give it a few seconds. If it keeps repeating, relog and restart the board.
+- A new feature shows as on but does nothing: the loader is probably old. Click **COPY JSON** on the collection and paste it onto the board again.
 
 **"No emitter" error**
 - The Emitter element isn't linked to the PB.
