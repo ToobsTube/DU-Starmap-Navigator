@@ -135,6 +135,31 @@ local function linkMap(name,ps)
   end
   board(name,bx,by,bw,bh)
 end
+-- QR code for https://github.com/ToobsTube/DU-Starmap-Navigator, one number per row,
+-- leftmost square in the highest bit. If the address changes, make a new one.
+local QR={
+  0x1fd74c7f,0x104d8e41,0x1745d55d,0x17418b5d,0x174b5a5d,0x10470541,0x1fd5557f,0x178000,
+  0x1b4c7041,0xcba22b6,0x1ac66934,0x1f0c0de9,0x2496261,0x61a727f,0x1bf9e3d5,0xc903235,
+  0x14c63388,0x1a948e16,0x18662619,0x1835d64c,0x1de159fe,0x1a7518,0x1fce7b58,0x10484b13,
+  0x175f27fb,0x17529c83,0x174479b7,0x1059406d,0x1fddab50}
+-- Whole-pixel squares, or thin gaps show between them and phones can't read it.
+local function qrCode(x,y,size)
+  local n=#QR
+  local m=math.max(1,math.floor(size*S/(n+8)))      -- 4 squares of white border all round
+  local px,py=math.floor(OX+x*S),math.floor(OY+y*S)
+  setNextFillColor(Lp,0.9,0.9,0.9,1) addBox(Lp,px,py,m*(n+8),m*(n+8))
+  for r=1,n do
+    local c=0
+    while c<n do
+      local from=c
+      while c<n and (QR[r]>>(n-1-c))&1==1 do c=c+1 end
+      if c>from then
+        setNextFillColor(Ln,0,0,0,1) addBox(Ln,px+(from+4)*m,py+(r+3)*m,(c-from)*m,m)
+      end
+      c=c+1
+    end
+  end
+end
 local PASTE="Right-click the board, then Advanced > Paste Lua configuration from clipboard."
 local function install(col,file)
   box(X,104,HW,344,C.panel,C.line) box(X2,104,HW,344,C.panel,C.line)
@@ -511,6 +536,17 @@ local function HelpTab() return {
         {"nav off","clears where you're going"}},112,200)+14
       note("The full instructions are in the release ZIP, and online at:",y,C.text)
       text("code","github.com/ToobsTube/DU-Starmap-Navigator",X,y+24,C.warn)
+    end },
+  { s="GitHub page", t="Navigator on GitHub",
+    draw=function()
+      qrCode(X,116,407)
+      local x,w=X+430,W-430
+      text("h2","SCAN WITH YOUR PHONE",x,134,C.accent)
+      local y=para("body","Point your phone's camera at the code to open the page.",x,166,w,C.text)+18
+      text("h2","WHAT'S THERE",x,y,C.accent)
+      y=para("small","The newest files, the full instructions, and what's new in each version.",x,y+30,w,C.text,22)+18
+      text("h2","OR TYPE IT IN",x,y,C.accent)
+      text("code","github.com/ToobsTube/",x,y+30,C.warn) text("code","DU-Starmap-Navigator",x,y+52,C.warn)
     end },
 } end
 
