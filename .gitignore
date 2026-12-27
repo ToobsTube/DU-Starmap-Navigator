@@ -1,2 +1,6 @@
 # Third-party reference code (Arch HUD source) — kept locally, not part of this project
 reference/
+
+# ScriptRepo builds (server-specific, local only, like Helmsman)
+build-sr.js
+dist/scriptrepo/

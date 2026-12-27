@@ -1,8 +1,16 @@
-# DU Starmap Navigator v2.3.3
+# DU Starmap Navigator v2.3.4
 
 A waypoint and route navigation system for **Dual Universe** built on Programming Boards. Save locations, build multi-stop routes, share waypoints with your org, and calculate realistic travel times — all from a screen UI or an AR HUD.
 
 ---
+
+## What's new in v2.3.4
+
+- **World markers** — see your saved places floating in the world as you look around, on both ship versions. Round dots are waypoints, orange diamonds are route starts, and the name and distance appear when you look toward one. They're for viewing only and never change your destination. Off by default: type `markers on`, or use SETTINGS → World Markers. `markers count N` sets how many show (nearest first).
+- **Clearing nav also clears Helmsman** — CLEAR NAV or `nav off` now tells Helmsman to drop its target and stop its autopilot, when it shares your flight-script databank and its version supports it. Restarting the PB or arriving doesn't send this. Arch HUD and Saga aren't affected.
+- **Atlas from ScriptRepo** — on servers with the ScriptRepo mod, `CustomAtlas` can be a public collection, written as `owner/collection`.
+
+Upgrading from v2.3.3: re-import your ship PBs. The base PBs only changed their version number. Links and saved waypoints, routes, and themes are kept.
 
 ## What's new in v2.3.3
 
@@ -51,6 +59,7 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 - **Waypoints & Routes** — Save any position as a waypoint. Group them into multi-stop routes and step through them one at a time.
 - **Screen UI** — Clickable three-panel interface: waypoint list, route list, and navigation panel with distance and travel time. Sync, push, and theme live on a separate settings panel to keep the main screen clean. Build routes by clicking waypoints; scroll long lists with arrows or by dragging.
 - **AR HUD (No Screen)** — Full keyboard-driven overlay that works without a screen unit. Shows navigation, waypoints, routes, and a travel time calculator.
+- **World Markers** — Optional view-only markers floating over your saved waypoints and route starts, on both ship versions.
 - **Personal Base Sync** — Push and pull waypoints between your ship and your base over emitter/receiver.
 - **Org Sharing** — Org bases serve waypoints to any ship that syncs. Ships add org connections once with `firstsync` and refresh any time after that.
 - **Multi-Org Support** — One ship can be connected to any number of org bases, each with its own tab.
@@ -69,11 +78,11 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 | File | Purpose |
 |------|---------|
-| Navigator_Ship_Screen_v2.3.3.txt | Ship PB — clickable screen UI |
-| Navigator_Ship_NoScreen_v2.3.3.txt | Ship PB — AR HUD, no screen required |
-| Navigator_Base_v2.3.3.txt | Personal base PB |
-| Navigator_OrgBase_Admin_v2.3.3.txt | Org base — admin and editing |
-| Navigator_OrgBase_Sync_v2.3.3.txt | Org base — serves waypoints to ships |
+| Navigator_Ship_Screen_v2.3.4.txt | Ship PB — clickable screen UI |
+| Navigator_Ship_NoScreen_v2.3.4.txt | Ship PB — AR HUD, no screen required |
+| Navigator_Base_v2.3.4.txt | Personal base PB |
+| Navigator_OrgBase_Admin_v2.3.4.txt | Org base — admin and editing |
+| Navigator_OrgBase_Sync_v2.3.4.txt | Org base — serves waypoints to ships |
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
@@ -83,7 +92,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ### Personal use (ship + base)
 
-1. Import `Navigator_Base_v2.3.3.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
+1. Import `Navigator_Base_v2.3.4.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
 
 2. Import your chosen ship PB. Slots are **auto-detected** here too — link the required elements to any of the PB's slots, in any order:
 

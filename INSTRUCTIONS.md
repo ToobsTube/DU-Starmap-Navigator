@@ -1,4 +1,4 @@
-# DU Starmap Navigator v2.3.3 — Setup & User Guide
+# DU Starmap Navigator v2.3.4 — Setup & User Guide
 
 ## Overview
 
@@ -91,7 +91,7 @@ The order you link everything else in (Screen, Receiver, Emitter) doesn't matter
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `CustomAtlas` | `atlas` | Atlas file to load. Leave as default unless you have a custom atlas in `autoconf/custom/`. |
+| `CustomAtlas` | `atlas` | Atlas file to load. Leave as default unless you have a custom atlas in `autoconf/custom/`. On servers with the ScriptRepo mod it can also be a public collection, written as `owner/collection`. |
 | `BaseChannel` | `NavBase` | Channel name for your personal base. Must match your base PB's channel. |
 | `CalcSpeed` | `0` | Your cruise speed in space in km/h for travel time calculations. `0` auto-detects your ship's actual max speed (`construct.getMaxSpeed()`) every time the PB loads. Set a specific value to plan at a slower speed instead — e.g. to save fuel, or to see how long a trip takes if you're running low and can't push max speed. |
 | `CalcThrust` | `0` | Your ship's total thrust in kN — read this directly from your ship's stats screen. Acceleration is calculated automatically using your ship's current mass. Leave at `0` to use `CalcAccel` instead. |
@@ -237,7 +237,7 @@ Long lists show a scrollbar on the right edge: click the arrows to step one row 
 | NAVIGATE TO BODY | *(ATLAS tab)* Sets the selected planet/moon as your nav target |
 | NEXT STOP | Advance to the next route stop |
 | AUTO FLY | Toggle automatic route flying — Navigator advances stops and engages autopilot automatically. Shows ON / OFF |
-| CLEAR NAV | Removes your current nav target |
+| CLEAR NAV | Removes your current nav target. If Helmsman shares the flight-script databank, this also clears its target and stops its autopilot (needs a Helmsman version that supports it) |
 | PRINT COORDS | Prints the selected waypoint's coordinates to Lua chat as a clickable nav marker |
 | LK *(right end of a waypoint row)* | Toggle waypoint lock — locked WPs show an LK badge and are excluded from push/sync. On an unlocked row, LK shows faintly when you hover there |
 
@@ -252,6 +252,7 @@ Click **SETTINGS** in the footer. The panel shows the version, ship ID, base cha
 | PUSH TO ORG | Sends waypoints to the org on the active tab *(org tab only)* |
 | FIRST ORG SYNC | Shows a hint — type `firstsync CHANNEL` in Lua chat to add a new org |
 | THEME | Opens the Theme Editor color picker |
+| WORLD MARKERS: ON/OFF | Shows or hides floating markers over your saved places as you look around. See [World Markers](#world-markers) |
 | HELP | Shows what the buttons do and the most-used chat commands, right on the screen |
 | BACK | Returns to the navigation panel |
 
@@ -298,6 +299,10 @@ Type these in Lua chat while the PB is running. Most editing actions can also be
 | `firstsync CHANNEL` | First-time sync with a new org (e.g. `firstsync NavOrg`) |
 | `push` | Push to personal base |
 | `orgpush` | Push to the org on the current tab |
+| `markers on` / `markers off` | Show or hide floating markers over saved waypoints and route starts |
+| `markers count N` | How many markers to show, nearest first (1-50, default 10) |
+| `markers rate N` | Marker updates per second (5-60, default 30). Lower it if your game slows down |
+| `markers test` | Print a marker check to Lua chat (diagnostic) |
 | `importarch` | Import all Arch HUD SavedLocations as personal WPs |
 | `importsaga` | Import all SAGA routes — single-stop as WPs, multi-stop as routes |
 | `navdbkeys` | Print all navdatabank key names to Lua chat (diagnostic) |
@@ -350,6 +355,21 @@ Click the **ROUTES** tab while in the stops view to return to the route list.
 
 ---
 
+## World Markers
+
+*Both ship versions.* Markers float over your saved places as you look around, a bit like DU's own destination marker. They are for viewing only: you can't select them, and they don't change your destination.
+
+Turn them on with `markers on` in chat, or in **SETTINGS → World Markers**, and hide them again with `markers off`. They are off until you do, and your choice is remembered.
+
+- **Round dot** — a saved waypoint. **Orange diamond** — the first stop of a route. Personal and org places are both included.
+- Only the nearest 10 are shown. Change that with `markers count N` (1-50).
+- The name and distance appear when you look toward a marker. Away from the middle of the screen you see just the dot.
+- Places that line up share one marker, e.g. `Home +2` means two more waypoints are behind that name.
+- Places within 50 m of you are hidden, and so is your current destination, because DU already marks it.
+- On the no-screen version, Left Shift hides the menu but leaves the markers up.
+
+---
+
 ## Using the No Screen Version
 
 The HUD appears as an AR overlay. Press **Left Shift** to show or hide it.
@@ -376,7 +396,7 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | WP | Your personal waypoints. Each waypoint shows its `::pos{}` coords below it (dimmed). Select the waypoint name and press Alt+Right to navigate. |
 | ORG | Org waypoints and routes (after syncing). |
 | ROUTES | Your personal routes. Each route lists its stops as sub-items with distance from current position. Select a stop name and press Alt+Right to navigate directly to that stop. |
-| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions. |
+| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions, and World Markers on/off. |
 | ATLAS | All game bodies. Select one and press Alt+Right to navigate to it. |
 | TIME CALC | Travel time to all your waypoints from current position. |
 
@@ -398,7 +418,7 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | `delstop ROUTE N` | Remove stop number N from a route. Type it twice to confirm |
 | `delroute NAME` | Delete a route. Type it twice to confirm |
 | `nav NAME` | Navigate to a waypoint or route by name |
-| `nav off` | Clear navigation |
+| `nav off` | Clear navigation. If Helmsman shares the flight-script databank, this also clears its target and stops its autopilot (needs a Helmsman version that supports it) |
 | `next` / `prev` | Next / previous route stop |
 | `autofly on` / `autofly off` | Toggle Auto Fly — auto-advances stops and engages HUD autopilot |
 | `lock WPNAME` | Lock a waypoint — prevents push to base or overwrite by sync |
@@ -415,6 +435,10 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | `hudpos X Y` | Move the HUD while seated (e.g. `hudpos 10 20`) |
 | `hudpos` | Show current HUD position |
 | `status` | Show current nav target and distance |
+| `markers on` / `markers off` | Show or hide floating markers over saved waypoints and route starts |
+| `markers count N` | How many markers to show, nearest first (1-50, default 10) |
+| `markers rate N` | Marker updates per second (5-60, default 30). Lower it if your game slows down |
+| `markers test` | Print a marker check to Lua chat (diagnostic) |
 | `list` | List all waypoints |
 | `routes` | List all routes |
 | `importarch` | Import all Arch HUD SavedLocations as personal WPs |

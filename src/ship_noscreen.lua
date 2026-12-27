@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.3
+-- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.4
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -611,6 +611,227 @@ setOutput(Out) requestAnimationFrame(5)
   return table.concat(S)
 end
 
+-- ── World markers ─────────────────────────────────────────────
+-- View-only dots floating over saved WPs and over stop 1 of each route.
+-- MarkerRefresh picks the nearest few (twice a second); MarkerTick projects
+-- them to the screen (MarkRate times a second). The menu's HTML is kept in
+-- MenuHtml so moving the markers never rebuilds the menu.
+MenuHtml,MarkHtml,LastScreen="","",nil
+MarkList,MarkTotal,MarkNext={},0,0
+MarkSlots={}     -- where each name was drawn last frame
+MARK_NEAR=50     -- metres; closer places (where you are parked) get no marker
+
+function HtmlEsc(s) return (tostring(s):gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")) end
+
+function PushHud()
+  local s=MarkHtml..MenuHtml
+  if s==LastScreen then return end
+  LastScreen=s
+  if s=="" then system.showScreen(0) else system.setScreen(s); system.showScreen(1) end
+end
+
+function MarkerRefresh()
+  local cp=GetCurrentPos(); if not cp then MarkList={}; return end
+  local all,seen={},{}
+  -- the active target already has DU's own destination marker
+  local skip=NavTarget and not NavTarget.held and NavTarget.c or nil
+  local function add(kind,n,c)
+    if not c or c==skip then return end
+    local key=kind..n:lower().."|"..c
+    if seen[key] then return end
+    seen[key]=true
+    local p=ParsePos(c); if not p then return end
+    local d=CalcDist(cp,p); if d<MARK_NEAR then return end
+    all[#all+1]={kind=kind,n=n,p=p,d=d,key=key,dt=FormatDist(d)}
+  end
+  local function addSet(wps,routes)
+    for _,w in ipairs(wps or {}) do add("wp",w.n,w.c) end
+    for _,r in ipairs(routes or {}) do
+      local s=r.pts and r.pts[1]
+      if s then add("route",r.n,s.c) end
+    end
+  end
+  addSet(PersonalWPs,PersonalRoutes)
+  for _,o in ipairs(OrgNames) do local od=OrgData[o]; if od then addSet(od.wps,od.routes) end end
+  table.sort(all,function(a,b) return a.d<b.d end)
+  MarkTotal=#all; MarkList={}
+  for i=1,math.min(MarkCount,#all) do
+    MarkList[i]=all[i]
+  end
+end
+
+-- World position -> screen 0-1, or nil when behind the camera or off screen
+function MarkerProject(p,cam,fwd)
+  local dx,dy,dz=p.x-cam[1],p.y-cam[2],p.z-cam[3]
+  if dx*fwd[1]+dy*fwd[2]+dz*fwd[3]<=0 then return nil end
+  -- Far targets: project a point 10 km out on the same line of sight. Same
+  -- spot on screen, without relying on the game to project 200 su away.
+  local x,y,z=p.x,p.y,p.z
+  local d=math.sqrt(dx*dx+dy*dy+dz*dz)
+  if d>10000 then local k=10000/d; x,y,z=cam[1]+dx*k,cam[2]+dy*k,cam[3]+dz*k end
+  local r=library.getPointOnScreen({x,y,z})
+  if not r or (r[1]==0 and r[2]==0) then return nil end
+  if r[1]<0 or r[1]>1 or r[2]<0 or r[2]>1 then return nil end
+  return r[1],r[2]
+end
+
+function MarkerDraw()
+  local now=system.getArkTime()
+  if now>=MarkNext then MarkNext=now+0.5; MarkerRefresh() end
+  local W,H=system.getScreenWidth(),system.getScreenHeight()
+  local cam,fwd=system.getCameraWorldPos(),system.getCameraWorldForward()
+  local sc=H/1080
+  local fl=math.floor
+  local fs,ds,lh=fl(14*sc),fl(9*sc),fl(19*sc)
+  local P=Palette
+  local cW=string.format("rgb(%d,%d,%d)",fl(P.ar*255),fl(P.ag*255),fl(P.ab*255))
+  local cR="rgb(255,180,60)"
+  local cB=string.format("rgba(%d,%d,%d,0.55)",fl(P.bgr*255),fl(P.bgg*255),fl(P.bgb*255))
+
+  -- Dots that land on (nearly) the same spot share one dot and one name:
+  -- the nearest place, plus how many more are behind it.
+  local dots={}
+  for _,m in ipairs(MarkList) do
+    local fx,fy=MarkerProject(m.p,cam,fwd)
+    if fx then
+      local x,y=fl(fx*W+0.5),fl(fy*H+0.5)
+      local into
+      for _,g in ipairs(dots) do
+        if (g.x-x)^2+(g.y-y)^2<(12*sc)^2 then into=g; break end
+      end
+      if not into then dots[#dots+1]={m=m,x=x,y=y,wp=0,rt=0}
+      elseif m.kind=="route" then into.rt=into.rt+1
+      else into.wp=into.wp+1 end
+    end
+  end
+
+  local h,lines,names,boxes,slots={},{},{},{},{}
+  -- Is this box clear of the names placed so far and of everyone else's dot?
+  local function free(me,x1,y1,x2,y2,pad)
+    for _,b in ipairs(boxes) do
+      if x1<b[3]+pad and x2>b[1]-pad and y1<b[4] and y2>b[2] then return false end
+    end
+    for _,g in ipairs(dots) do
+      if g~=me and g.x+ds>x1-pad and g.x-ds<x2+pad and g.y+ds/2>y1 and g.y-ds/2<y2 then return false end
+    end
+    return true
+  end
+  for _,g in ipairs(dots) do
+    local m,x,y=g.m,g.x,g.y
+    local rt=m.kind=="route"
+    local col=rt and cR or cW
+    -- WP = round dot, route start = diamond
+    h[#h+1]=string.format('<div style="position:absolute;left:%dpx;top:%dpx;width:%dpx;height:%dpx;background:%s;border:1px solid black;%s"></div>',
+      x-ds//2,y-ds//2,ds,ds,col,rt and "transform:rotate(45deg);" or "border-radius:50%;")
+    -- Name and distance only near where you are looking
+    if (x-W/2)^2+(y-H/2)^2<(H*0.25)^2 then
+      local more=(g.wp>0 and " +"..g.wp or "")..(g.rt>0 and " +"..g.rt..(g.rt>1 and " routes" or " route") or "")
+      local nm=m.n:sub(1,24)
+      local w=fl((#nm+#more+#m.dt+2)*fs*0.56)+fl(8*sc)   -- estimate, Lua can't measure text
+      local off=ds//2+fl(5*sc)
+      -- Right of the dot, else left, else the same one or more rows up/down.
+      -- The spot used last frame wins ties, so names don't flip back and forth.
+      local last=MarkSlots[m.key]
+      local function try(pad)
+        for i=0,17 do
+          local left=i%2==1
+          local r=i//2; local row=(r%2==1) and (r+1)//2 or -(r//2)
+          local x1=left and x-off-w or x+off
+          local y1=y-lh//2+row*(lh+fl(2*sc))
+          if free(g,x1,y1,x1+w,y1+lh,i==last and 0 or pad) then return i,left,row,x1,y1 end
+        end
+      end
+      local i,left,row,x1,y1=try(8*sc)
+      if not i then i,left,row,x1,y1=try(0) end
+      if i then
+        slots[m.key]=i
+        boxes[#boxes+1]={x1,y1,x1+w,y1+lh}
+        local ex=left and x-off or x+off
+        if row~=0 then
+          local dx,dy=ex-x,y1+lh//2-y
+          lines[#lines+1]=string.format('<div style="position:absolute;left:%dpx;top:%dpx;width:%dpx;height:1px;background:%s;opacity:0.7;transform-origin:0 0;transform:rotate(%.1fdeg);"></div>',
+            x,y,fl(math.sqrt(dx*dx+dy*dy)),col,math.deg(math.atan(dy,dx)))
+        end
+        names[#names+1]=string.format('<div style="position:absolute;left:%dpx;top:%dpx;height:%dpx;padding:0 %dpx;background:%s;border-radius:3px;font-family:Arial;font-size:%dpx;line-height:%dpx;color:%s;white-space:nowrap;%s">%s%s&nbsp; %s</div>',
+          ex,y1,lh,fl(4*sc),cB,fs,lh,col,left and "transform:translateX(-100%);" or "",HtmlEsc(nm),more,m.dt)
+      end
+    end
+  end
+  MarkSlots=slots
+  MarkHtml=table.concat(lines)..table.concat(h)..table.concat(names)
+end
+
+function MarkerTick()
+  if not MarkOn then return end
+  local ok,err=pcall(MarkerDraw)
+  if not ok then
+    SetMarkers(false)
+    system.print("[NAV] Markers stopped, error: "..tostring(err)); return
+  end
+  PushHud()
+end
+
+function SetMarkers(on)
+  MarkOn=on and true or false
+  MarkNext=0
+  unit.stopTimer("mark_tick")
+  if MarkOn then unit.setTimer("mark_tick",1/MarkRate) else MarkHtml="" end
+  if databank then databank.setStringValue("markers_on",MarkOn and "1" or "0") end
+  PushHud()
+end
+
+function LoadMarkers()
+  local function num(k,def,lo,hi)
+    local v=databank and tonumber(databank.getStringValue(k)) or def
+    return math.floor(math.max(lo,math.min(hi,v)))
+  end
+  MarkCount=num("markers_n",10,1,50)
+  MarkRate=num("markers_rate",30,5,60)
+  if databank and databank.getStringValue("markers_on")=="1" then SetMarkers(true) end
+end
+
+-- markers | markers on | off | count N | rate N | test
+function MarkerCommand(arg)
+  local k,v=arg:match("^(%a+)%s+(%d+)$"); v=tonumber(v)
+  if arg=="on" or arg=="off" then SetMarkers(arg=="on"); SetStatus("Markers: "..arg:upper())
+  elseif k=="count" then
+    MarkCount=math.floor(math.max(1,math.min(50,v))); MarkNext=0
+    if databank then databank.setStringValue("markers_n",tostring(MarkCount)) end
+    SetStatus("Markers: nearest "..MarkCount)
+  elseif k=="rate" then
+    MarkRate=math.floor(math.max(5,math.min(60,v)))
+    if databank then databank.setStringValue("markers_rate",tostring(MarkRate)) end
+    if MarkOn then SetMarkers(true) end
+    SetStatus("Markers: "..MarkRate.." updates/s")
+  elseif arg=="test" then
+    local ok,err=pcall(function()
+      MarkerRefresh()
+      system.print("[NAV] Markers: "..#MarkList.." of "..MarkTotal.." in use, "..MarkRate.."/s, "..(MarkOn and "on" or "off"))
+      local cam,fwd=system.getCameraWorldPos(),system.getCameraWorldForward()
+      -- A point 100 m straight ahead of the camera must land mid-screen (0.5, 0.5)
+      local a=library.getPointOnScreen({cam[1]+fwd[1]*100,cam[2]+fwd[2]*100,cam[3]+fwd[3]*100}) or {}
+      local good=a[1] and math.abs(a[1]-0.5)<0.1 and math.abs(a[2]-0.5)<0.1
+      system.print(string.format("  CAMERA CHECK: %s  (%s, %s, %s)",good and "OK" or "FAILED",tostring(a[1]),tostring(a[2]),tostring(a[3])))
+      system.print(string.format("  camera is %s from the ship, forward %.2f, %.2f, %.2f",
+        FormatDist(CalcDist(GetCurrentPos(),{x=cam[1],y=cam[2],z=cam[3]})),fwd[1],fwd[2],fwd[3]))
+      for i=1,math.min(5,#MarkList) do
+        local m=MarkList[i]
+        local dot=((m.p.x-cam[1])*fwd[1]+(m.p.y-cam[2])*fwd[2]+(m.p.z-cam[3])*fwd[3])
+        local side=dot>0 and "in front" or "behind you"
+        local x,y=MarkerProject(m.p,cam,fwd)
+        local r=library.getPointOnScreen({m.p.x,m.p.y,m.p.z}) or {}
+        system.print(string.format("  %s  %s  %s  screen: %s  raw: %s, %s, %s",m.n,FormatDist(m.d),side,
+          x and string.format("%.2f, %.2f",x,y) or "not in view",tostring(r[1]),tostring(r[2]),tostring(r[3])))
+      end
+    end)
+    if not ok then system.print("[NAV] Markers test error: "..tostring(err)) end
+  else
+    SetStatus("Markers "..(MarkOn and "ON" or "OFF")..", nearest "..MarkCount..", "..MarkRate.."/s")
+    system.print("  markers on / off  |  markers count 1-50  |  markers rate 5-60  |  markers test")
+  end
+  DrawHUD()
+end
+
 function SetStatus(msg,dur)
   system.print("[NAV] "..msg)
   StatusMsg=msg; StatusExpiry=system.getArkTime()+(dur or 5)
@@ -793,7 +1014,7 @@ do
   system.print("[NAV] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.3"
+local VERSION="v2.3.4"
 CustomAtlas  ="atlas"  --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
 CalcSpeed   =0        --export: Time Calc max speed in space in km/h. 0 = auto-detect your ship's actual max speed. Set a value to plan at a slower cruise speed instead (e.g. to save fuel).
@@ -1120,8 +1341,12 @@ end
 function SyncMapWaypoint()
   if NavTarget and NavTarget.c and NavTarget.c~="" and NavTarget.c~=LastMapWP then UpdateWaypoint() end
 end
+-- Only for a clear by the player (button, menu, nav off). Restart and arrival
+-- reset NavTarget themselves, so they never tell the flight script to stop.
 function ClearWaypoint()
   NavTarget=nil; LastMapWP=nil; ClearMapWaypoint(); SaveData()
+  -- Helmsman drops its target (and stops its autopilot) on exactly "clear"
+  if navdatabank then navdatabank.setStringValue("nav_ap_dest","clear") end
 end
 -- Startup: the saved target is only shown in Navigator ("held"). It is not put
 -- on the map or sent to a flight script until the player picks it again, so a
@@ -1372,6 +1597,7 @@ function GetSubItems()
     table.insert(items,{type="next_stop",label="Next Stop"})
     table.insert(items,{type="prev_stop",label="Prev Stop"})
     table.insert(items,{type="clear_nav",label="Clear Navigation"})
+    table.insert(items,{type="markers",  label="World Markers: "..(MarkOn and "ON" or "OFF")})
     table.insert(items,{type="hdr",      label="BASE"})
     table.insert(items,{type="sync_base",label="Sync from Base"})
     table.insert(items,{type="push_base",label="Push to Base"})
@@ -1540,7 +1766,7 @@ function ExecuteAction(item, actionKey)
 end
 
 function DrawHUD()
-  if not HUD_VISIBLE then system.showScreen(0) return end
+  if not HUD_VISIBLE then MenuHtml=""; PushHud() return end
   local W=system.getScreenWidth(); local H=system.getScreenHeight()
   local sc=H/1080
   local lw=math.floor(185*sc)
@@ -1755,8 +1981,7 @@ function DrawHUD()
     end
   end
 
-  system.setScreen(table.concat(h))
-  system.showScreen(1)
+  MenuHtml=table.concat(h); PushHud()
 end
 
 function ActivateMenuItem()
@@ -1793,6 +2018,7 @@ function ActivateMenuItem()
   elseif item.type=="next_stop"  then NextStop()
   elseif item.type=="prev_stop"  then PrevStop()
   elseif item.type=="clear_nav"  then ClearWaypoint(); SetStatus("Nav cleared")
+  elseif item.type=="markers"    then SetMarkers(not MarkOn); SetStatus("Markers: "..(MarkOn and "ON" or "OFF"))
   elseif item.type=="org_entry"  then
     ActiveOrg=item.n; ActiveContext=item.n; SubIdx=1
   elseif item.type=="sync_base"  then RequestSync(BaseChannel)
@@ -1844,8 +2070,11 @@ end
 
 -- ── Init ──────────────────────────────────────────────────────
 do
-  local ok,res=pcall(require,"autoconf/custom/"..CustomAtlas)
-  if ok then Atlas=res; system.print("[NAV] Loaded custom atlas: "..CustomAtlas)
+  -- "owner/collection" = an atlas from ScriptRepo (servers with the mod), else a file in autoconf/custom
+  local ok,res=false,nil
+  if tostring(CustomAtlas):match("^%w+/[%w_]+$") then ok,res=pcall(require,CustomAtlas:lower()) end
+  if not (ok and type(res)=="table") then ok,res=pcall(require,"autoconf/custom/"..CustomAtlas) end
+  if ok and type(res)=="table" then Atlas=res; system.print("[NAV] Loaded custom atlas: "..CustomAtlas)
   else
     local ok2,res2=pcall(require,"atlas")
     if ok2 then Atlas=res2; system.print("[NAV] Loaded default atlas")
@@ -1855,6 +2084,7 @@ end
 LoadData()
 ThemeSlots=LoadTheme()
 Palette=DeriveTheme(ThemeSlots)
+LoadMarkers()
 UpdateChannels()
 if navdatabank then system.print("[NAV] Flight-script bank=OK") end
 unit.setTimer("nav_tick",5)
@@ -1931,6 +2161,14 @@ end
 if StatusMsg~="" and system.getArkTime()>StatusExpiry then StatusMsg="" end
 SyncMapWaypoint()
 DrawHUD()
+
+
+--[[@
+slot=-1
+event=onTimer(tag)
+args="mark_tick"
+]]
+MarkerTick()
 
 
 --[[@
@@ -2237,11 +2475,13 @@ slot=-4
 event=onInputText(text)
 args=*
 ]]
+-- ScriptRepo traffic (servers with the mod: Helmsman or Navigator loading) is not chat
+if type(text)=="string" and text:sub(1,2)=="SR" then return end
 local t=Trim(text); local lo=t:lower()
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════")
-  system.print("  NAVIGATOR v2.3.3  (No Screen)")
+  system.print("  NAVIGATOR v2.3.4  (No Screen)")
   system.print("═══════════════════════════════")
   system.print("add NAME              save a WP where your ship is now")
   system.print("add NAME ::pos{..}    save a WP at those coordinates")
@@ -2276,6 +2516,9 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("coords NAME            print WP coords to console")
   system.print("list / routes          list items")
   system.print("status                 show current nav")
+  system.print("markers on/off         dots over saved WPs and route starts")
+  system.print("markers count N        how many (nearest first)")
+  system.print("markers rate N         updates per second (5-60)")
   system.print("hudpos X Y              move HUD (e.g. hudpos 13 15)")
   system.print("── Theme ─────────────────────────────")
   system.print("theme              show all theme colors")
@@ -2399,6 +2642,7 @@ if navN then
   return
 end
 
+if lo:match("^%S+")=="markers" then MarkerCommand(Trim(lo:sub(8))); return end
 if lo=="next"    then NextStop(); return end
 if lo=="prev"    then PrevStop(); return end
 local lkN=t:match("^[Ll][Oo][Cc][Kk]%s+(.*)")
