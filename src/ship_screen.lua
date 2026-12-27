@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - SCREEN VERSION v2.3.4
+-- NAVIGATOR SHIP - SCREEN VERSION v2.3.5
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -756,7 +756,7 @@ do
   if not screen then system.print("[NAV] WARNING: no Screen Unit detected — this is the screen version, link one") end
 end
 
-local VERSION="v2.3.4"
+local VERSION="v2.3.5"
 Atlas        =nil
 CustomAtlas ="atlas"   --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
@@ -1289,7 +1289,7 @@ end
 
 function RequestSync(ch)
   if not emitter then SetStatus("No emitter") return end
-  if ch~=BaseChannel then SyncingChannel=ch; UpdateChannels() end
+  if ch~=BaseChannel then SyncingChannel=ch; SyncOrgName=""; UpdateChannels() end
   emitter.send(ch,"<RequestSync>"..ShipID.."|pid:"..GetPlayerID().."|pname:"..GetPlayerName())
   SetStatus("Sync requested on "..ch)
 end
@@ -2667,7 +2667,8 @@ if message:find("<OrgSyncStart>",1,true) then
 end
 
 if message:find("<SyncCount>",1,true) then
-  SyncReceived=0; SyncContext="personal"; SyncOrgName=""
+  SyncReceived=0; SyncContext="personal"
+  if not isOrg then SyncOrgName="" end   -- org syncs send the name just before the count: keep it
   local n=tonumber((message:gsub("<SyncCount>",""))) or 0
   SetStatus("Syncing "..n.." items from "..(isOrg and (SyncOrgName~="" and SyncOrgName or "org") or "base").."...")
 end
@@ -2751,7 +2752,7 @@ if message:find("<SyncComplete>",1,true) then
 end
 
 -- Receive pushed WPs from other ships (base-to-ship) — not typical but supported
-if message:find("<PushWP>",1,true) then
+if not isOrg and message:find("<PushWP>",1,true) then   -- another member's orgpush isn't a personal place
   local raw=message:gsub("<PushWP>",""):gsub("@@@",'"')
   local ok,wp=pcall(json.decode,raw)
   if ok and wp and wp.n and wp.c then
@@ -2810,7 +2811,7 @@ end
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════════════")
-  system.print("  NAVIGATOR v2.3.4  CHAT COMMANDS  (nhelp)")
+  system.print("  NAVIGATOR v2.3.5  CHAT COMMANDS  (nhelp)")
   system.print("═══════════════════════════════════════")
   system.print("── Waypoints ─────────────────────────")
   system.print("add NAME           save current pos as WP")

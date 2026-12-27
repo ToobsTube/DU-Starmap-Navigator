@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.4
+-- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.5
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -1014,7 +1014,7 @@ do
   system.print("[NAV] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.4"
+local VERSION="v2.3.5"
 CustomAtlas  ="atlas"  --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
 CalcSpeed   =0        --export: Time Calc max speed in space in km/h. 0 = auto-detect your ship's actual max speed. Set a value to plan at a slower cruise speed instead (e.g. to save fuel).
@@ -1471,7 +1471,7 @@ end
 
 function RequestSync(ch)
   if not emitter then SetStatus("No emitter") return end
-  if ch~=BaseChannel then SyncingChannel=ch; UpdateChannels() end
+  if ch~=BaseChannel then SyncingChannel=ch; SyncOrgName=""; UpdateChannels() end
   emitter.send(ch,"<RequestSync>"..ShipID.."|pid:"..GetPlayerID().."|pname:"..GetPlayerName())
   SetStatus("Sync requested on "..ch)
 end
@@ -2381,7 +2381,8 @@ if message:find("<OrgSyncStart>",1,true) then
   SyncContext=orgName
 end
 if message:find("<SyncCount>",1,true) then
-  SyncReceived=0; SyncContext="personal"; SyncOrgName=""
+  SyncReceived=0; SyncContext="personal"
+  if not isOrg then SyncOrgName="" end   -- org syncs send the name just before the count: keep it
   SetStatus("Syncing from "..(isOrg and (SyncOrgName~="" and SyncOrgName or "org") or "base").."...")
 end
 if message:find("<SyncWP>",1,true) then
@@ -2458,7 +2459,7 @@ if message:find("<SyncComplete>",1,true) then
   end
   SaveData(); SetStatus("Sync done: "..SyncReceived.." items")
 end
-if message:find("<PushWP>",1,true) then
+if not isOrg and message:find("<PushWP>",1,true) then   -- another member's orgpush isn't a personal place
   local raw=message:gsub("<PushWP>",""):gsub("@@@",'"')
   local ok,wp=pcall(json.decode,raw)
   if ok and wp and wp.n and wp.c then
@@ -2481,7 +2482,7 @@ local t=Trim(text); local lo=t:lower()
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════")
-  system.print("  NAVIGATOR v2.3.4  (No Screen)")
+  system.print("  NAVIGATOR v2.3.5  (No Screen)")
   system.print("═══════════════════════════════")
   system.print("add NAME              save a WP where your ship is now")
   system.print("add NAME ::pos{..}    save a WP at those coordinates")

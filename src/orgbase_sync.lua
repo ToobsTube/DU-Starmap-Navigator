@@ -1,9 +1,10 @@
 -- ================================================================
--- NAVIGATOR ORG BASE - SYNC PB v2.3.4
+-- NAVIGATOR ORG BASE - SYNC PB v2.3.5
 -- Dual Universe Navigation System
 --
 -- PURPOSE: Read-only sync server. Safe to give "use element" to all
--- org members — it NEVER writes to the databank.
+-- org members — it never changes the org's saved places. Pushed places are
+-- only queued on the databank; the Admin PB is what adds them.
 -- The screen shows the channel name and org name so any member can
 -- configure their ship without asking for help.
 --
@@ -168,7 +169,7 @@ do
   system.print("[ORG-SYNC] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION   = "v2.3.4"
+local VERSION   = "v2.3.5"
 OrgChannel      = "NavOrg"   -- fallback; overridden by databank
 OrgName         = "Org"      -- fallback; overridden by databank
 WaypointList    = {}
@@ -180,7 +181,7 @@ Sending         = false
 RequestCount    = 0
 LastRequester   = "---"
 DeniedCount     = 0
-PendingSession  = nil  -- {pid,shipID,count,received} — active unwhitelisted push
+PendingSession  = nil  -- {pid,shipID,count,received,queued,ok,t} — active push; ok = whitelisted, no approval needed
 
 -- Theme state (read-only from shared databank)
 ThemeSlots      = nil
@@ -202,6 +203,17 @@ function IsWhitelisted(pid)
   return Whitelist[pid]~=nil
 end
 
+-- Remember who has been here, so the Admin PB's addmember works with just a name.
+function NotePlayer(msg)
+  local pid,pname=ParsePID(msg),ParsePlayerName(msg)
+  if not databank or pid=="0" or pname=="Unknown" then return end
+  local v=databank.getStringValue("org_seen")
+  local seen=(v and v~="") and json.decode(v) or {}
+  if seen[pid]==pname then return end
+  seen[pid]=pname
+  databank.setStringValue("org_seen",json.encode(seen))
+end
+
 function ParsePID(msg)
   return msg:match("|pid:(%d+)") or "0"
 end
@@ -220,15 +232,75 @@ function LoadPending()
   return jd("pending_wps") or {}, jd("pending_routes") or {}
 end
 
+-- Would adding this pushed place or route change nothing? (same name, spot and
+-- parking heading, or same stops). Same check as in orgbase_admin.lua.
+function Unchanged(kind,d)
+  local function eq(a,b) return tostring(a or ""):gsub("%s","")==tostring(b or ""):gsub("%s","") end
+  for _,e in ipairs(kind=="wp" and WaypointList or RouteList) do
+    if e.n:lower()==d.n:lower() then
+      if kind=="wp" then
+        return eq(e.c,d.c) and (d.h==nil or tonumber(d.h)==tonumber(e.h))
+      end
+      local a,b=e.pts or {},d.pts or {}
+      if #a~=#b then return false end
+      for i=1,#a do
+        if not eq(a[i].c,b[i].c) or (a[i].label or "")~=(b[i].label or "") then return false end
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- A newer push of a name replaces that player's older one.
 function SavePendingItem(item)
   if not databank then return end
-  local function jd(k) local v=databank.getStringValue(k); return (v and v~="") and json.decode(v) or nil end
-  if item.type=="wp" then
-    local pws=jd("pending_wps") or {}
-    table.insert(pws,item); databank.setStringValue("pending_wps",json.encode(pws))
-  elseif item.type=="route" then
-    local prs=jd("pending_routes") or {}
-    table.insert(prs,item); databank.setStringValue("pending_routes",json.encode(prs))
+  local key=item.type=="wp" and "pending_wps" or "pending_routes"
+  local v=databank.getStringValue(key)
+  local list=(v and v~="") and json.decode(v) or {}
+  for i=#list,1,-1 do
+    local e=list[i]
+    if e.pid==item.pid and e.data and e.data.n and e.data.n:lower()==item.data.n:lower() then table.remove(list,i) end
+  end
+  table.insert(list,item)
+  databank.setStringValue(key,json.encode(list))
+end
+
+-- Whitelisted pushes: queued under their own keys for the Admin PB, which adds
+-- them by itself (see TakeApproved there). A newer push of a name replaces the older.
+function SaveApprovedItem(item)
+  if not databank then return end
+  local key=item.type=="wp" and "approved_wps" or "approved_routes"
+  local v=databank.getStringValue(key)
+  local list=(v and v~="") and json.decode(v) or {}
+  for i=#list,1,-1 do
+    if list[i].data.n:lower()==item.data.n:lower() then table.remove(list,i) end
+  end
+  table.insert(list,{data=item.data,pname=item.pname})
+  databank.setStringValue(key,json.encode(list))
+end
+
+-- One received item of the active push
+function PushItem(kind,data)
+  local ps=PendingSession
+  local item={type=kind,data=data,from=ps.shipID,pname=ps.pname,pid=ps.pid}
+  if not Unchanged(kind,data) then   -- a push sends everything: skip what the org already has
+    if ps.ok then SaveApprovedItem(item)
+    else
+      SavePendingItem(item)
+      if ps.queued==0 then emitter.send(OrgChannel,"<PushPending>"..ps.shipID) end
+    end
+    ps.queued=ps.queued+1
+  end
+  ps.received=ps.received+1; ps.t=system.getArkTime()
+  if ps.received>=ps.count then
+    system.print("[ORG-SYNC] Push complete from "..ps.pname..": "..ps.queued.." new or changed, "
+      ..(ps.received-ps.queued).." unchanged"
+      ..(ps.queued==0 and "" or ps.ok and " (the Admin PB adds them when it's on)" or " (waiting in PENDING)"))
+    if ps.queued>0 and not IsWhitelisted(ps.pid) then
+      system.print("[ORG-SYNC] To skip approval for them, type at the Admin PB:  addmember "..ps.pname)
+    end
+    PendingSession=nil; DrawScreen()
   end
 end
 
@@ -243,8 +315,11 @@ function StartSend(requester, targetChannel)
     table.insert(SendQueue,{type="route",data={n=r.n,pts=r.pts}, ch=ch})
   end
   -- Prepend header messages so they go through the same queued timer
-  table.insert(SendQueue,1,{type="hdr",msg="<SyncCount>"..#SendQueue, ch=ch})
-  table.insert(SendQueue,1,{type="hdr",msg="<OrgName>"..OrgName,      ch=ch})
+  -- Count first, then the name: ships up to v2.3.4 forget the name when the count
+  -- arrives, and would file everything under Personal.
+  local n=#SendQueue
+  table.insert(SendQueue,1,{type="hdr",msg="<OrgName>"..OrgName, ch=ch})
+  table.insert(SendQueue,1,{type="hdr",msg="<SyncCount>"..n,     ch=ch})
   SendIndex=1; Sending=true
   RequestCount=RequestCount+1; LastRequester=requester
   unit.setTimer("send_tick",0.3)
@@ -447,6 +522,7 @@ event=onReceived(channel,message)
 args=*,*
 ]]
 if message:find("<RequestSync>",1,true) then
+  NotePlayer(message)
   if Sending then return end
   local pid=ParsePID(message)
   local shipID=ParseShipID(message:gsub("<RequestSync>",""))
@@ -455,19 +531,26 @@ if message:find("<RequestSync>",1,true) then
 end
 
 if message:find("<PushAuth>",1,true) then
+  NotePlayer(message)
   local pid=ParsePID(message)
   local pname=ParsePlayerName(message)
   local shipID=ParseShipID(message:gsub("<PushAuth>",""))
   local count=tonumber(message:match("|count:(%d+)")) or 0
-  if IsWhitelisted(pid) then
-    -- Whitelisted — open a normal session, items go straight through to Admin PB receiver
-    PendingSession=nil
-    system.print("[ORG-SYNC] PUSH OK (whitelisted): "..pname.." on "..shipID)
+  LoadData()  -- so someone just added with addmember counts right away
+  local ok=IsWhitelisted(pid)
+  local now=system.getArkTime()
+  -- Items don't say who sent them. If another ship is still pushing, take both
+  -- as one push, and only skip approval when both players are whitelisted.
+  local cur=PendingSession
+  if cur and cur.pid~=pid and now-cur.t<3 then
+    ok=ok and cur.ok
+    count=count+cur.count-cur.received
+  end
+  PendingSession={pid=pid,pname=pname,shipID=shipID,count=count,received=0,queued=0,ok=ok,t=now}
+  if ok then
+    system.print("[ORG-SYNC] PUSH OK (whitelisted): "..pname.." on "..shipID.."  items:"..count)
   else
-    -- Unknown player — open a pending session to collect their items
-    PendingSession={pid=pid,pname=pname,shipID=shipID,count=count,received=0}
-    emitter.send(OrgChannel,"<PushPending>"..shipID)
-    system.print("[ORG-SYNC] PUSH QUEUED: "..pname.." on "..shipID.."  items:"..count)
+    system.print("[ORG-SYNC] PUSH (needs approval): "..pname.." on "..shipID.."  items:"..count)
     DrawScreen()
   end
 end
@@ -476,30 +559,15 @@ if message:find("<PushWP>",1,true) then
   if PendingSession then
     local raw=message:gsub("<PushWP>",""):gsub("@@@",'"')
     local ok,wp=pcall(json.decode,raw)
-    if ok and wp and wp.n and wp.c then
-      SavePendingItem({type="wp",data=wp,from=PendingSession.shipID,pname=PendingSession.pname,pid=PendingSession.pid})
-      PendingSession.received=PendingSession.received+1
-      if PendingSession.received>=PendingSession.count then
-        system.print("[ORG-SYNC] Pending complete: "..PendingSession.received.." items from "..PendingSession.pname)
-        PendingSession=nil; DrawScreen()
-      end
-    end
+    if ok and wp and wp.n and wp.c then PushItem("wp",wp) end
   end
-  -- If no pending session, this is from a whitelisted ship — Admin PB handles it via its own receiver
 end
 
 if message:find("<PushRoute>",1,true) then
   if PendingSession then
     local raw=message:gsub("<PushRoute>",""):gsub("@@@",'"')
     local ok,r=pcall(json.decode,raw)
-    if ok and r and r.n then
-      SavePendingItem({type="route",data=r,from=PendingSession.shipID,pname=PendingSession.pname,pid=PendingSession.pid})
-      PendingSession.received=PendingSession.received+1
-      if PendingSession.received>=PendingSession.count then
-        system.print("[ORG-SYNC] Pending complete: "..PendingSession.received.." items from "..PendingSession.pname)
-        PendingSession=nil; DrawScreen()
-      end
-    end
+    if ok and r and r.n then PushItem("route",r) end
   end
 end
 

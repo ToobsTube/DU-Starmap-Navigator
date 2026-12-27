@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR ORG BASE - ADMIN PB v2.3.4
+-- NAVIGATOR ORG BASE - ADMIN PB v2.3.5
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -289,7 +289,7 @@ do
   system.print("[ORG-ADMIN] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.4"
+local VERSION="v2.3.5"
 OrgChannel  ="NavOrg"      --export: Set once — saved to databank and read by Sync PB
 OrgName     ="MyOrg"       --export: Display name for this org (shown on sync PB screen)
 
@@ -331,11 +331,62 @@ Palette         = nil
 PickerElem      = 1
 PickerProfileScroll = 0
 
+-- Would adding this pushed place or route change nothing? (same name, spot and
+-- parking heading, or same stops). Same check as in orgbase_sync.lua.
+function Unchanged(kind,d)
+  local function eq(a,b) return tostring(a or ""):gsub("%s","")==tostring(b or ""):gsub("%s","") end
+  for _,e in ipairs(kind=="wp" and WaypointList or RouteList) do
+    if e.n:lower()==d.n:lower() then
+      if kind=="wp" then
+        return eq(e.c,d.c) and (d.h==nil or tonumber(d.h)==tonumber(e.h))
+      end
+      local a,b=e.pts or {},d.pts or {}
+      if #a~=#b then return false end
+      for i=1,#a do
+        if not eq(a[i].c,b[i].c) or (a[i].label or "")~=(b[i].label or "") then return false end
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- Leaves out anything the org already has exactly like that.
 function LoadPending()
   if not databank then PendingWPs={};PendingRoutes={};return end
   local function jd(k) local v=databank.getStringValue(k); return (v and v~="") and json.decode(v) or nil end
   PendingWPs    = jd("pending_wps")    or {}
   PendingRoutes = jd("pending_routes") or {}
+  local function trim(kind,list)
+    for i=#list,1,-1 do
+      local d=list[i].data
+      if d and d.n and Unchanged(kind,d) then table.remove(list,i) end
+    end
+  end
+  trim("wp",PendingWPs); trim("route",PendingRoutes)
+end
+
+-- Players this org base has met, {[playerID]=name}: the Sync PB notes everyone who
+-- syncs or pushes. Plus whoever sent something still pending, and whoever runs this PB.
+function KnownPlayers()
+  local out={}
+  if databank then
+    local function jd(k) local v=databank.getStringValue(k); return (v and v~="") and json.decode(v) or {} end
+    for _,k in ipairs({"pending_wps","pending_routes"}) do
+      for _,it in ipairs(jd(k)) do if it.pid and it.pname then out[tostring(it.pid)]=it.pname end end
+    end
+    for id,nm in pairs(jd("org_seen")) do out[tostring(id)]=nm end
+  end
+  local ok,id,nm=pcall(function() return player.getId(),player.getName() end)
+  if ok and id and nm then out[string.format("%d",id)]=nm end
+  return out
+end
+
+-- Name -> id and the name as the player spells it. Capitals don't matter.
+function FindPlayer(name,list)
+  for id,nm in pairs(list) do
+    if nm:lower()==name:lower() then return id,nm end
+  end
 end
 
 function SavePending()
@@ -374,6 +425,40 @@ function MergeWP(name,posStr,h)
   table.insert(WaypointList,{n=name,c=posStr,h=h})
   table.sort(WaypointList,function(a,b) return a.n:lower()<b.n:lower() end)
   SaveData()
+end
+
+-- Places pushed by whitelisted members: the Sync PB queues them on the shared
+-- databank and they are added here without approval. Called from screen_poll;
+-- looks every 3 s and only takes a queue that hasn't changed since the last
+-- look, so it never empties one the Sync PB is still filling.
+function TakeApproved()
+  if not databank or ShowThemePicker then return end
+  local now=system.getArkTime()
+  if now<(ApprovedNext or 0) then return end
+  ApprovedNext=now+3
+  local w=databank.getStringValue("approved_wps") or ""
+  local r=databank.getStringValue("approved_routes") or ""
+  local seen=w.."|"..r
+  if seen=="|" then ApprovedSeen=nil; return end
+  if seen~=ApprovedSeen then ApprovedSeen=seen; return end
+  ApprovedSeen=nil
+  local count,who=0,nil
+  local save=SaveData
+  SaveData=function() end   -- save once at the end, not once per item
+  local ok,err=pcall(function()
+    for _,it in ipairs(w~="" and json.decode(w) or {}) do
+      if it.data and it.data.n and it.data.c then MergeWP(it.data.n,it.data.c,it.data.h); count=count+1; who=it.pname end
+    end
+    for _,it in ipairs(r~="" and json.decode(r) or {}) do
+      if it.data and it.data.n then MergeRoute(it.data); count=count+1; who=it.pname end
+    end
+  end)
+  SaveData=save
+  if not ok then system.print("[ORG-ADMIN] Couldn't add pushed places: "..tostring(err)) return end
+  SaveData()
+  databank.setStringValue("approved_wps",""); databank.setStringValue("approved_routes","")
+  local msg="Added "..count.." from "..(who or "members")
+  system.print("[ORG-ADMIN] "..msg); SetStatus(msg); DrawScreen()
 end
 
 function AddWP(name,posStr)
@@ -1238,6 +1323,7 @@ slot=-1
 event=onTimer(tag)
 args="screen_poll"
 ]]
+TakeApproved()
 if not screen then return end
 local raw=screen.getScriptOutput()
 if not raw or raw=="" then LastScreenOut="" return end  -- no click: allow same button again
@@ -1531,7 +1617,7 @@ end
 
 if lo=="help" or lo=="nhelp" or lo=="navhelp" then
   system.print("══════════════════════════════════")
-  system.print("  ORG ADMIN v2.3.4  CHAT COMMANDS")
+  system.print("  ORG ADMIN v2.3.5  CHAT COMMANDS")
   system.print("══════════════════════════════════")
   system.print("add NAME ::pos{..}  add/update WP")
   system.print("del                 delete selected item")
@@ -1543,9 +1629,9 @@ if lo=="help" or lo=="nhelp" or lo=="navhelp" then
   system.print("delstop N           remove stop N")
   system.print("setorg NAME         set org display name")
   system.print("setch CHANNEL       set org channel")
-  system.print("addmember ID NAME   add player to whitelist")
-  system.print("removemember ID     remove player from whitelist")
-  system.print("listmembers         show whitelist")
+  system.print("addmember NAME      their pushes skip PENDING")
+  system.print("removemember NAME   their pushes wait in PENDING again")
+  system.print("listmembers         show members")
   system.print("list / routes       list data")
   system.print("── Theme ─────────────────────────")
   system.print("theme              show all theme colors")
@@ -1640,20 +1726,31 @@ if lo=="routes" then
   return
 end
 
--- addmember PLAYERID NAME
-local amID,amN=t:match("^[Aa][Dd][Dd][Mm][Ee][Mm][Bb][Ee][Rr]%s+(%d+)%s+(.*)")
-if amID then
-  amN=Trim(amN); if amN=="" then amN="Member" end
-  Whitelist[amID]=amN; SaveData()
-  SetStatus("Added: "..amN.." ("..amID..")"); DrawScreen(); return
+-- addmember NAME, or addmember PLAYERID NAME
+if lo:match("^addmember%f[^%w]") then
+  local arg=Trim(t:sub(10))
+  local id,nm=arg:match("^(%d+)%s+(.+)$")
+  if not id and arg:match("^%d+$") then id=arg; nm=KnownPlayers()[arg] or "Member" end
+  if not id and arg~="" then id,nm=FindPlayer(arg,KnownPlayers()) end
+  if id then
+    Whitelist[id]=nm; SaveData()
+    SetStatus("Added member: "..nm,8)
+  elseif arg=="" then SetStatus("Usage: addmember NAME",8)
+  else SetStatus("Don't know "..arg.." yet: have them orgsync here once, then try again",12) end
+  DrawScreen(); return
 end
 
--- removemember PLAYERID
-local rmID=t:match("^[Rr][Ee][Mm][Oo][Vv][Ee][Mm][Ee][Mm][Bb][Ee][Rr]%s+(%d+)")
-if rmID then
-  local nm2=Whitelist[rmID] or rmID
-  Whitelist[rmID]=nil; SaveData()
-  SetStatus("Removed: "..nm2.." ("..rmID..")"); DrawScreen(); return
+-- removemember NAME or PLAYERID
+if lo:match("^removemember%f[^%w]") then
+  local arg=Trim(t:sub(13))
+  local id,nm
+  if Whitelist[arg] then id,nm=arg,Whitelist[arg] else id,nm=FindPlayer(arg,Whitelist) end
+  if id then
+    Whitelist[id]=nil; SaveData()
+    SetStatus("Removed member: "..nm,8)
+  elseif arg=="" then SetStatus("Usage: removemember NAME",8)
+  else SetStatus("Not a member: "..arg.."  (see listmembers)",8) end
+  DrawScreen(); return
 end
 
 if lo=="listmembers" then
@@ -1662,7 +1759,7 @@ if lo=="listmembers" then
   for pid,nm2 in pairs(Whitelist) do
     count=count+1; system.print(count..".  "..nm2.."  (pid:"..pid..")")
   end
-  if count==0 then system.print("  (empty — use: addmember PLAYERID NAME)") end
+  if count==0 then system.print("  (empty — use: addmember NAME)") end
   return
 end
 
@@ -1798,4 +1895,4 @@ if lo:sub(1,5)=="theme" then
   SetStatus("Unknown theme command. Type: theme"); DrawScreen(); return
 end
 
-SetStatus("Unknown: '"..lo.."'  type nhelp"); DrawScreen()
+SetStatus("Unknown: '"..t.."'  type nhelp"); DrawScreen()

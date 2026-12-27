@@ -1,8 +1,19 @@
-# DU Starmap Navigator v2.3.4
+# DU Starmap Navigator v2.3.5
 
 A waypoint and route navigation system for **Dual Universe** built on Programming Boards. Save locations, build multi-stop routes, share waypoints with your org, and calculate realistic travel times — all from a screen UI or an AR HUD.
 
 ---
+
+## What's new in v2.3.5
+
+Fixes for **org bases**, plus easier member management.
+
+- **Org syncs go to the org's tab** — since v2.2, both ship versions put everything from an org sync under Personal. Updating the org's Sync PB fixes this for its members too, even on ships that haven't updated.
+- **Pushes from listed members arrive** — an `orgpush` from someone added with `addmember` was accepted but never saved. It now waits on the shared databank, and the Admin PB adds it within a few seconds, or the next time it's turned on.
+- **PENDING only shows what's new or different** — pushed places and routes that match what the org already has are skipped. If a player pushes a changed place again before you review it, only their newest version waits.
+- **Add members by name** — `addmember NAME` and `removemember NAME`, in any capitals. ID numbers still work. See [Org Members and Pushes](INSTRUCTIONS.md#org-members-and-pushes).
+
+Upgrading from v2.3.4: re-import **both org base PBs together**, then your ship PBs. The personal base PB only changed its version number. Links and saved data are kept. Org places that already landed in Personal have to be deleted by hand; if you've used `push` since, delete them on your personal base too, or `sync` brings them back.
 
 ## What's new in v2.3.4
 
@@ -78,11 +89,11 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 | File | Purpose |
 |------|---------|
-| Navigator_Ship_Screen_v2.3.4.txt | Ship PB — clickable screen UI |
-| Navigator_Ship_NoScreen_v2.3.4.txt | Ship PB — AR HUD, no screen required |
-| Navigator_Base_v2.3.4.txt | Personal base PB |
-| Navigator_OrgBase_Admin_v2.3.4.txt | Org base — admin and editing |
-| Navigator_OrgBase_Sync_v2.3.4.txt | Org base — serves waypoints to ships |
+| Navigator_Ship_Screen_v2.3.5.txt | Ship PB — clickable screen UI |
+| Navigator_Ship_NoScreen_v2.3.5.txt | Ship PB — AR HUD, no screen required |
+| Navigator_Base_v2.3.5.txt | Personal base PB |
+| Navigator_OrgBase_Admin_v2.3.5.txt | Org base — admin and editing |
+| Navigator_OrgBase_Sync_v2.3.5.txt | Org base — serves waypoints to ships |
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
@@ -94,7 +105,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ### Personal use (ship + base)
 
-1. Import `Navigator_Base_v2.3.4.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
+1. Import `Navigator_Base_v2.3.5.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
 
 2. Import your chosen ship PB. Slots are **auto-detected** here too — link the required elements to any of the PB's slots, in any order:
 

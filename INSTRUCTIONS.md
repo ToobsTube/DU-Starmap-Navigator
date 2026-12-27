@@ -1,4 +1,4 @@
-# DU Starmap Navigator v2.3.4 — Setup & User Guide
+# DU Starmap Navigator v2.3.5 — Setup & User Guide
 
 ## Overview
 
@@ -239,6 +239,27 @@ That one entry covers every ship you fly, now and in the future.
 
 For a second org, just repeat: type `firstsync CHANNEL` with the second org's channel. Each org gets its own tab.
 
+### Org Members and Pushes
+
+Anyone who has connected to the org can send places to it: open the org's tab and use **SETTINGS → PUSH TO ORG**, or type `orgpush`. What happens next depends on who sent them:
+
+- **Not on the member list** — the places wait in the Admin PB's **PENDING** tab until someone approves or rejects them.
+- **On the member list** — the Admin PB adds them by itself within a few seconds, with no approval.
+
+Either way they wait on the shared databank, so the Admin PB can be off during a push. A push sends every unlocked place on that org tab, but the ones the org already has exactly as they are get skipped, so PENDING only shows what's new or different.
+
+Type these in Lua chat while the Admin PB is running:
+
+| Command | Description |
+|---------|-------------|
+| `addmember NAME` | Add a player to the member list. Capitals don't matter. The player must have synced or pushed at this org base before (adding yourself always works if you turned on the Admin PB) |
+| `removemember NAME` | Take a player off the list. Their pushes go to PENDING again |
+| `listmembers` | Show the member list |
+
+`addmember PLAYERID NAME` also works if you know the player's ID number.
+
+> **Only list people you trust.** Nobody reviews a listed member's push, so if their ship has an old copy of a place, it replaces the org's. Ask members to `orgsync` before they `orgpush`.
+
 ---
 
 ## Using the Screen Version
@@ -354,7 +375,7 @@ The base and org admin screens share the same tab layout:
 
 - **WAYPOINTS tab** — lists all waypoints. Click one to select.
 - **ROUTES tab** — lists all routes. Click one to open its stops view.
-- **PENDING tab** *(Org Admin only)* — shows waypoints submitted by members waiting for approval.
+- **PENDING tab** *(Org Admin only)* — shows new or changed places sent by people who aren't on the member list, waiting for approval. See [Org Members and Pushes](#org-members-and-pushes).
 
 ### Action bar buttons
 
