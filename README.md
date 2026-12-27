@@ -1,8 +1,18 @@
-# DU Starmap Navigator v2.3.5
+# DU Starmap Navigator v2.3.6
 
 A waypoint and route navigation system for **Dual Universe** built on Programming Boards. Save locations, build multi-stop routes, share waypoints with your org, and calculate realistic travel times — all from a screen UI or an AR HUD.
 
 ---
+
+## What's new in v2.3.6
+
+Finding places is easier on **both ship versions**.
+
+- **Search everything** — `search NAME` looks through your waypoints, routes (including their stops), org places, and the atlas, and opens a list that has a match. `search` on its own shows everything again. The screen version also has a **SEARCH** button in SETTINGS.
+- **Nearest first** — `sort near` puts the closest places at the top of every list, and `sort name` goes back to A-Z. There's a button for it in SETTINGS on both versions, and your choice is remembered.
+- **Easier rename (no screen)** — `rename OLD NAME NEW NAME` and `renameroute` now work without the `>` when the old name matches a saved one. If it can't tell, the message shows where the `>` goes.
+
+Upgrading from v2.3.5: re-import your ship PBs. The base PBs only changed their version number. Links and saved waypoints, routes, and themes are kept.
 
 ## What's new in v2.3.5
 
@@ -69,6 +79,7 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 - **Waypoints & Routes** — Save any position as a waypoint. Group them into multi-stop routes and step through them one at a time.
 - **Screen UI** — Clickable three-panel interface: waypoint list, route list, and navigation panel with distance and travel time. Sync, push, and theme live on a separate settings panel to keep the main screen clean. Build routes by clicking waypoints; scroll long lists with arrows or by dragging.
+- **Search & Sort** — Find a place by name across your waypoints, routes, orgs, and the atlas, and list the nearest places first, on both ship versions.
 - **AR HUD (No Screen)** — Full keyboard-driven overlay that works without a screen unit. Shows navigation, waypoints, routes, and a travel time calculator.
 - **World Markers** — Optional view-only markers floating over your saved waypoints and route starts, on both ship versions.
 - **Personal Base Sync** — Push and pull waypoints between your ship and your base over emitter/receiver.
@@ -89,11 +100,11 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 | File | Purpose |
 |------|---------|
-| Navigator_Ship_Screen_v2.3.5.txt | Ship PB — clickable screen UI |
-| Navigator_Ship_NoScreen_v2.3.5.txt | Ship PB — AR HUD, no screen required |
-| Navigator_Base_v2.3.5.txt | Personal base PB |
-| Navigator_OrgBase_Admin_v2.3.5.txt | Org base — admin and editing |
-| Navigator_OrgBase_Sync_v2.3.5.txt | Org base — serves waypoints to ships |
+| Navigator_Ship_Screen_v2.3.6.txt | Ship PB — clickable screen UI |
+| Navigator_Ship_NoScreen_v2.3.6.txt | Ship PB — AR HUD, no screen required |
+| Navigator_Base_v2.3.6.txt | Personal base PB |
+| Navigator_OrgBase_Admin_v2.3.6.txt | Org base — admin and editing |
+| Navigator_OrgBase_Sync_v2.3.6.txt | Org base — serves waypoints to ships |
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
@@ -105,7 +116,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ### Personal use (ship + base)
 
-1. Import `Navigator_Base_v2.3.5.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
+1. Import `Navigator_Base_v2.3.6.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
 
 2. Import your chosen ship PB. Slots are **auto-detected** here too — link the required elements to any of the PB's slots, in any order:
 

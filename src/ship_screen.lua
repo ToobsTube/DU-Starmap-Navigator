@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - SCREEN VERSION v2.3.5
+-- NAVIGATOR SHIP - SCREEN VERSION v2.3.6
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -756,7 +756,7 @@ do
   if not screen then system.print("[NAV] WARNING: no Screen Unit detected — this is the screen version, link one") end
 end
 
-local VERSION="v2.3.5"
+local VERSION="v2.3.6"
 Atlas        =nil
 CustomAtlas ="atlas"   --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
@@ -785,7 +785,10 @@ SelRoute        = ""
 SelStop         = 0    -- >0 = viewing stops of SelRoute
 ScrollWP        = 0
 ScrollRT        = 0
-AtlasSearch     = ""
+ListSearch      = ""     -- "search NAME": filters every list
+SortNear        = false  -- lists nearest first instead of by name
+ListOrders      = {}     -- order each list is being shown in (see ListView)
+ListTouched     = 0      -- when the screen was last clicked
 CurrentPos      = nil
 SyncReceived    = 0
 LastScreenOut   = ""
@@ -826,6 +829,7 @@ function LoadData()
   end
   NavTarget = jd("nav_target")
   AutoFly   = (databank.getStringValue("autofly")=="1")
+  SortNear  = (databank.getStringValue("sort_near")=="1")
   ShipID = BuildShipID()
 end
 
@@ -1372,9 +1376,99 @@ function DrawScreen()
   if not ok2 then system.print("[NAV] setScript err: "..tostring(err)) end
 end
 
+-- Does a waypoint, route (by its name or a stop's) or body match the search?
+function ListMatch(e)
+  local q=ListSearch:lower()
+  if q=="" or e.n:lower():find(q,1,true) then return true end
+  for _,s in ipairs(e.pts or {}) do
+    if (s.label or ""):lower():find(q,1,true) then return true end
+  end
+  return false
+end
+
+-- A list as the screen shows it: filtered by the search, nearest first if chosen
+-- (a route counts from its first stop). The order is worked out again when a tab is
+-- opened, or after 15 s without a click, so rows don't move while you're clicking.
+function ListView(key,list,cp)
+  local out={}
+  for _,e in ipairs(list) do if ListMatch(e) then out[#out+1]=e end end
+  if not SortNear then return out end
+  local now=system.getArkTime()
+  local rank=ListOrders[key]
+  if rank and not PickStops and now-ListTouched>15 and now-rank.at>15 then rank=nil end
+  if not rank then
+    local d={}
+    for _,e in ipairs(out) do
+      local tp=ParsePos(e.c or (e.pts and e.pts[1] and e.pts[1].c))
+      d[e]=(cp and tp) and CalcDist(cp,tp) or math.huge
+    end
+    table.sort(out,function(a,b)
+      if d[a]~=d[b] then return d[a]<d[b] end
+      return a.n:lower()<b.n:lower()
+    end)
+    rank={by={},at=now}
+    for i,e in ipairs(out) do rank.by[e.n:lower()]=i end
+    ListOrders[key]=rank
+    return out
+  end
+  table.sort(out,function(a,b)
+    local ra,rb=rank.by[a.n:lower()] or math.huge,rank.by[b.n:lower()] or math.huge
+    if ra~=rb then return ra<rb end
+    return a.n:lower()<b.n:lower()
+  end)
+  return out
+end
+
+function SetSort(near)
+  SortNear=near; ListOrders={}; ScrollWP=0; ScrollRT=0
+  if databank then databank.setStringValue("sort_near",near and "1" or "0") end
+  SetStatus("Lists: "..(near and "nearest first" or "by name"))
+end
+
+function AtlasBodies()
+  local bodies={}
+  for _,sys in pairs(Atlas or {}) do
+    for _,body in pairs(sys) do
+      local nm=type(body.name)=="table" and body.name[1] or body.name
+      if type(nm)=="string" and nm~="" and body.center then
+        local c=body.center
+        table.insert(bodies,{n=nm,c=string.format("::pos{0,0,%.4f,%.4f,%.4f}",c[1],c[2],c[3])})
+      end
+    end
+  end
+  table.sort(bodies,function(a,b) return a.n:lower()<b.n:lower() end)
+  return bodies
+end
+
+-- "search NAME": stay on the open tab if it has a match, else go to the first that does.
+function SearchLists(q)
+  ListOrders={}; ScrollWP=0; ScrollRT=0; SelWP=""; SelRoute=""; SelStop=0; PickStops=false
+  ListSearch=q
+  if q=="" then SetStatus("Search cleared") return end
+  local function count(list) local n=0; for _,e in ipairs(list or {}) do if ListMatch(e) then n=n+1 end end; return n end
+  local hits={{tab=0,name="Personal",n=count(PersonalWPs)+count(PersonalRoutes)}}
+  for i,o in ipairs(OrgNames) do
+    local od=OrgData[o] or {}
+    hits[#hits+1]={tab=i,name=o,n=count(od.wps)+count(od.routes)}
+  end
+  hits[#hits+1]={tab=#OrgNames+1,name="ATLAS",n=count(AtlasBodies())}
+  local go,found=nil,{}
+  for _,h in ipairs(hits) do
+    if h.n>0 then
+      if not go or h.tab==ActiveTab then go=h.tab end
+      found[#found+1]=h.name.." "..h.n
+    end
+  end
+  if not go then ListSearch=""; SetStatus("Nothing found: "..q) return end
+  ActiveTab=go
+  SetStatus("Found "..table.concat(found,", ").."  (search = show all)",10)
+end
+
 function BuildScreenScript()
-  local wps    = GetTabWPs()
-  local routes = GetTabRoutes()
+  local here   = GetCurrentPos()
+  local allRts = GetTabRoutes()
+  local wps    = ListView("wp",GetTabWPs(),here)
+  local routes = ListView("rt",allRts,here)
   local ni     = NavTarget
   local nName  = ni and (ni.n..(ni.held and " (saved)" or "")) or ""
   local nDist  = "---"
@@ -1396,7 +1490,7 @@ function BuildScreenScript()
   -- Stops for selected route
   local selRoutePts = {}
   if SelRoute~="" then
-    for _,r in ipairs(routes) do if r.n==SelRoute then selRoutePts=r.pts;break end end
+    for _,r in ipairs(allRts) do if r.n==SelRoute then selRoutePts=r.pts;break end end
   end
 
   -- Tab names
@@ -1406,30 +1500,8 @@ function BuildScreenScript()
   local atlasTabIdx=#tabNames-1  -- 0-based index of the ATLAS tab
 
   -- Build atlas body list (sorted by name)
-  local atlasBodies={}
-  if Atlas then
-    for _,sys in pairs(Atlas) do
-      if type(sys)=="table" then
-        for _,body in pairs(sys) do
-          if type(body)=="table" then
-            local nm=type(body.name)=="table" and body.name[1] or body.name
-            local c=type(body.center)=="table" and body.center or nil
-            if type(nm)=="string" and nm~="" and c and c[1] and c[2] and c[3] then
-              local pos=string.format("::pos{0,0,%.4f,%.4f,%.4f}",c[1],c[2],c[3])
-              table.insert(atlasBodies,{n=nm,c=pos})
-            end
-          end
-        end
-      end
-    end
-    table.sort(atlasBodies,function(a,b) return a.n:lower()<b.n:lower() end)
-    if AtlasSearch~="" then
-      local q=AtlasSearch:lower()
-      local filtered={}
-      for _,b in ipairs(atlasBodies) do if b.n:lower():find(q,1,true) then table.insert(filtered,b) end end
-      atlasBodies=filtered
-    end
-  end
+  local atlasBodies=ListView("atlas",AtlasBodies(),here)
+  local listTag=(ListSearch~="" and "  /"..ListSearch:sub(1,10) or "")..(SortNear and "  near" or "")
 
   -- Build Lua table literals directly — avoids json encode/decode in render script
   local function luaList(list)
@@ -1512,7 +1584,7 @@ local nStop=%d local nTotal=%d
 local StatusMsg=%q
 local ActiveTab=%d
 local ATLAS_TAB=%d
-local AtlasSearch=%q
+local ListTag=%q
 local WP=%s
 local RT=%s
 local STOPS=%s
@@ -1523,7 +1595,7 @@ local ShowFirstSync=%s
 local AutoFly=%s
 local ShowSettings=%s
 local ShowHelp=%s
-local MarkOn=%s
+local MarkOn=%s local SortNear=%s local Searching=%s
 local PickStops=%s
 local DelArmed=%s
 local VER=%q local BaseCh=%q local ShipId=%q
@@ -1545,9 +1617,9 @@ local VER=%q local BaseCh=%q local ShipId=%q
     P.dmr,P.dmg,P.dmb, P.nmr,P.nmg,P.nmb, P.lbr,P.lbg,P.lbb, P.tir,P.tig,P.tib,
     ScrollWP,ScrollRT,SelWP,SelRoute,SelStop,
     nName,nDist,nTime,nCoord,nType,nStop,nTotal,
-    StatusMsg,ActiveTab,atlasTabIdx,AtlasSearch,wpLit,rtLit,ptLit,tnLit,atLit,
+    StatusMsg,ActiveTab,atlasTabIdx,listTag,wpLit,rtLit,ptLit,tnLit,atLit,
     orgChLit,tostring(ShowFirstSync),tostring(AutoFly),
-    tostring(ShowSettings),tostring(ShowHelp),tostring(MarkOn or false),tostring(PickStops and SelRoute~=""),tostring(DelArmed()),VERSION,BaseChannel or "",ShipID or "")
+    tostring(ShowSettings),tostring(ShowHelp),tostring(MarkOn or false),tostring(SortNear or false),tostring(ListSearch~=""),tostring(PickStops and SelRoute~=""),tostring(DelArmed()),VERSION,BaseChannel or "",ShipID or "")
 
   S[2]=[[
 local Lbg=createLayer() local Lp=createLayer() local Ll=createLayer()
@@ -1674,7 +1746,7 @@ if ActiveTab==ATLAS_TAB then
   local axW=wpW+rtW
   PH(wpX,axW,PHr,PHg,PHb)
   setNextTextAlign(Ls,AlignH_Center,AlignV_Middle)
-  local atlasHdr="ATLAS ["..#ATLASBODIES.."]"..(AtlasSearch~="" and "  /"..AtlasSearch or "")
+  local atlasHdr="ATLAS ["..#ATLASBODIES.."]"..ListTag
   addText(Ls,fH,atlasHdr,wpX+axW/2,CON_Y+C/2)
   addLine(Ll,wpX,CON_Y+C,wpX+axW,CON_Y+C)
   local per=vis*2
@@ -1710,7 +1782,7 @@ else
     addText(Lh,fT,"CLICK WPs TO ADD AS STOPS",wpX+wpW/2,CON_Y+C/2)
   else
     setNextTextAlign(Lx,AlignH_Center,AlignV_Middle)
-    addText(Lx,fH,"WAYPOINTS ["..#WP.."]",wpX+wpW/2,CON_Y+C/2)
+    addText(Lx,fH,"WAYPOINTS ["..#WP.."]"..ListTag,wpX+wpW/2,CON_Y+C/2)
   end
   addLine(Ll,wpX,CON_Y+C,wpX+wpW,CON_Y+C)
   local maxSW=math.max(0,#WP-vis+1) local sCW=math.max(0,math.min(ScrollWP,maxSW))
@@ -1762,7 +1834,7 @@ elseif SelStop>0 and SelRT~="" then
   local hdrHv=(cx>=rtX and cx<rtX+rtW and cy>=CON_Y and cy<CON_Y+C)
   if hdrHv then setNextFillColor(Lp,1,1,1,0.12) addBox(Lp,rtX,CON_Y,rtW,C) end
   setNextFillColor(Lh,Rtr,Rtg,Rtb,1) setNextTextAlign(Lh,AlignH_Center,AlignV_Middle)
-  addText(Lh,fH,"ROUTES ["..#RT.."]",rtX+rtW/2,CON_Y+C/2)
+  addText(Lh,fH,"ROUTES ["..#RT.."]"..ListTag,rtX+rtW/2,CON_Y+C/2)
   setNextFillColor(Lh,Rtr,Rtg,Rtb,hdrHv and 1 or 0.7) setNextTextAlign(Lh,AlignH_Left,AlignV_Middle)
   addText(Lh,fT,"<",rtX+10,CON_Y+C/2)
   addLine(Ll,rtX,CON_Y+C,rtX+rtW,CON_Y+C)
@@ -1801,7 +1873,7 @@ else
   -- ROUTE LIST VIEW
   PH(rtX,rtW,Rtdr,Rtdg,Rtdb)
   setNextFillColor(Lh,Rtr,Rtg,Rtb,1) setNextTextAlign(Lh,AlignH_Center,AlignV_Middle)
-  addText(Lh,fH,"ROUTES ["..#RT.."]",rtX+rtW/2,CON_Y+C/2)
+  addText(Lh,fH,"ROUTES ["..#RT.."]"..ListTag,rtX+rtW/2,CON_Y+C/2)
   addLine(Ll,rtX,CON_Y+C,rtX+rtW,CON_Y+C)
   local maxSR=math.max(0,#RT-vis+1) local sCR=math.max(0,math.min(ScrollRT,maxSR))
   for i=1,vis do
@@ -1900,8 +1972,11 @@ if Btn("PUSH TO ORG",bX,by,bW,bH,isOrgTab)    then Out=json.encode({"push","org"
 if Btn("FIRST ORG SYNC",bX,by,bW,bH,true)     then Out=json.encode({"firstsync_hint"}) end by=by+bH+bG
 if Btn("THEME",bX,by,bW,bH,true)              then Out=json.encode({"open_theme"}) end by=by+bH+bG
 if Btn(MarkOn and "WORLD MARKERS: ON" or "WORLD MARKERS: OFF",bX,by,bW,bH,true) then Out=json.encode({MarkOn and "markers_off" or "markers_on"}) end by=by+bH+bG
-if Btn("HELP",bX,by,bW,bH,true)               then Out=json.encode({"help_open"}) end by=by+bH+bG
-if Btn("BACK",bX,by,bW,bH,true)               then Out=json.encode({"settings_close"}) end
+local hB=(bW-bG)/2
+if Btn(Searching and "CLEAR SEARCH" or "SEARCH",bX,by,hB,bH,true) then Out=json.encode({Searching and "search_clear" or "search_ask"}) end
+if Btn(SortNear and "SORT: NEAREST" or "SORT: BY NAME",bX+hB+bG,by,hB,bH,true) then Out=json.encode({SortNear and "sort_name" or "sort_near"}) end by=by+bH+bG
+if Btn("HELP",bX,by,hB,bH,true)               then Out=json.encode({"help_open"}) end
+if Btn("BACK",bX+hB+bG,by,hB,bH,true)         then Out=json.encode({"settings_close"}) end
 else
 -- NAV PANEL
 PH(nvX,nvW,PHr,PHg,PHb)
@@ -2451,11 +2526,15 @@ local act=d[1]
 -- (LastScreenOut resets on empty output, so a real second click still counts.)
 if raw==LastScreenOut then return end
 LastScreenOut=raw
+ListTouched=system.getArkTime()
 if     act=="scrollwp"  then ScrollWP=math.max(0,ScrollWP+(d[2] or 1))
 elseif act=="scrollrt"  then ScrollRT=math.max(0,ScrollRT+(d[2] or 1))
 elseif act=="scrollwp_to" then ScrollWP=math.max(0,math.floor(d[2] or 0))
 elseif act=="scrollrt_to" then ScrollRT=math.max(0,math.floor(d[2] or 0))
-elseif act=="tab"       then PickStops=false; ActiveTab=d[2]; SelWP=""; SelRoute=""; SelStop=0; ScrollWP=0; ScrollRT=0
+elseif act=="search_clear" then SearchLists("")
+elseif act=="search_ask" then PendingAction="search"; SetStatus("Type what to find in Lua chat",30)
+elseif act=="sort_near" or act=="sort_name" then SetSort(act=="sort_near")
+elseif act=="tab"       then PickStops=false; ListOrders={}; ActiveTab=d[2]; SelWP=""; SelRoute=""; SelStop=0; ScrollWP=0; ScrollRT=0
 elseif act=="selwp"     then SelWP=(SelWP==d[2] and "" or d[2]); SelRoute=""; SelStop=0
 elseif act=="selrt"     then
   PickStops=false
@@ -2802,6 +2881,7 @@ if PendingAction~="" then
         end
       end
     end
+  elseif pa=="search" then SearchLists(Trim(t:gsub("^[Ss][Ee][Aa][Rr][Cc][Hh]%s+","")))
   elseif pa=="newroute" then TabAddRoute(t,ActiveTab)
   elseif pa=="addstop" then
     if SelRoute~="" then AddStops(SelRoute,t,ActiveTab) end
@@ -2811,7 +2891,7 @@ end
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════════════")
-  system.print("  NAVIGATOR v2.3.5  CHAT COMMANDS  (nhelp)")
+  system.print("  NAVIGATOR v2.3.6  CHAT COMMANDS  (nhelp)")
   system.print("═══════════════════════════════════════")
   system.print("── Waypoints ─────────────────────────")
   system.print("add NAME           save current pos as WP")
@@ -2852,8 +2932,9 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("importarch         import Arch SavedLocations as WPs from navdatabank")
   system.print("importsaga         import all SAGA routes from navdatabank")
   system.print("── Atlas ─────────────────────────────")
-  system.print("search NAME        filter atlas by name")
-  system.print("search             clear atlas filter")
+  system.print("search NAME        find it in your places, routes, orgs and the atlas")
+  system.print("search             show everything again")
+  system.print("sort near / name   lists nearest first, or by name")
   system.print("── List ──────────────────────────────")
   system.print("list               list all personal WPs")
   system.print("routes             list all personal routes")
@@ -2960,13 +3041,15 @@ if spC then
   DrawScreen(); return
 end
 
--- search NAME  (filter atlas)
+-- search NAME  (every tab)
 local srQ=t:match("^[Ss][Ee][Aa][Rr][Cc][Hh]%s*(.*)")
-if srQ~=nil then
-  AtlasSearch=Trim(srQ)
-  ScrollWP=0; SelWP=""
-  if AtlasSearch=="" then SetStatus("Atlas filter cleared")
-  else SetStatus("Atlas filter: "..AtlasSearch) end
+if srQ~=nil then SearchLists(Trim(srQ)); DrawScreen(); return end
+
+if lo=="sort" or lo:match("^sort%s") then
+  local how=Trim(lo:sub(5))
+  if how=="near" or how=="nearest" or how=="distance" then SetSort(true)
+  elseif how=="name" or how=="az" then SetSort(false)
+  else SetStatus("Lists: "..(SortNear and "nearest first" or "by name").."  (sort near / sort name)",8) end
   DrawScreen(); return
 end
 

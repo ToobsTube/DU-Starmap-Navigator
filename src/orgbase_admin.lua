@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR ORG BASE - ADMIN PB v2.3.5
+-- NAVIGATOR ORG BASE - ADMIN PB v2.3.6
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -289,7 +289,7 @@ do
   system.print("[ORG-ADMIN] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.5"
+local VERSION="v2.3.6"
 OrgChannel  ="NavOrg"      --export: Set once — saved to databank and read by Sync PB
 OrgName     ="MyOrg"       --export: Display name for this org (shown on sync PB screen)
 
@@ -1617,7 +1617,7 @@ end
 
 if lo=="help" or lo=="nhelp" or lo=="navhelp" then
   system.print("══════════════════════════════════")
-  system.print("  ORG ADMIN v2.3.5  CHAT COMMANDS")
+  system.print("  ORG ADMIN v2.3.6  CHAT COMMANDS")
   system.print("══════════════════════════════════")
   system.print("add NAME ::pos{..}  add/update WP")
   system.print("del                 delete selected item")

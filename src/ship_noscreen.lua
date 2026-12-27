@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.5
+-- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.6
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -1014,7 +1014,7 @@ do
   system.print("[NAV] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.5"
+local VERSION="v2.3.6"
 CustomAtlas  ="atlas"  --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
 CalcSpeed   =0        --export: Time Calc max speed in space in km/h. 0 = auto-detect your ship's actual max speed. Set a value to plan at a slower cruise speed instead (e.g. to save fuel).
@@ -1045,7 +1045,9 @@ SectionIdx     = 1           -- left-panel category index
 SubIdx         = 0           -- 0=left panel focused, 1+=right panel item
 ActionPanelOpen= false       -- true when the 3rd action panel is visible
 ActionIdx      = 1           -- selected action index in the action panel
-AtlasSearch    = ""
+ListSearch     = ""          -- "search NAME": filters every list
+SortNear       = false       -- lists nearest first instead of by name
+ListOrders     = {}          -- order each list had when the cursor entered it (see ListView)
 L_ALT          = false
 HUD_VISIBLE    = true
 StatusMsg      = ""
@@ -1080,6 +1082,7 @@ function LoadData()
   end
   NavTarget=jd("nav_target")
   AutoFly=(databank.getStringValue("autofly")=="1")
+  SortNear=(databank.getStringValue("sort_near")=="1")
   ShipID=BuildShipID()
   -- Export params always win for position; databank only used if export is at default
   local hx=tonumber(databank.getStringValue("hud_x"))
@@ -1181,6 +1184,7 @@ local function RenameIn(list,old,new_,kind,navT)
   local was=hit.n; hit.n=new_
   if NavTarget and NavTarget.t==navT and NavTarget.n:lower()==was:lower() then NavTarget.n=new_ end
   table.sort(list,function(a,b) return a.n:lower()<b.n:lower() end)
+  ListOrders={}   -- held by name: work the order out again
   SaveData(); SetStatus("Renamed: "..was.." -> "..new_); return true
 end
 function RenameWP(old,new_)    return RenameIn(ContextWPs(),old,new_,"WP","wp") end
@@ -1529,11 +1533,106 @@ end
 -- ── Two-panel Aviator-style menu ──────────────────────────────
 SECTIONS={"WP","ORG","ROUTES","SETTINGS","ATLAS","TIME CALC"}
 
+-- Does a waypoint, route (by its name or a stop's) or body match the search?
+function ListMatch(e)
+  local q=ListSearch:lower()
+  if q=="" or e.n:lower():find(q,1,true) then return true end
+  for _,s in ipairs(e.pts or {}) do
+    if (s.label or ""):lower():find(q,1,true) then return true end
+  end
+  return false
+end
+
+-- A list as the menu shows it: filtered by the search, nearest first if chosen
+-- (a route counts from its first stop). While the cursor is in a list its order
+-- is held, so nothing moves under the cursor as the ship flies.
+function ListView(key,list,cp)
+  local out={}
+  for _,e in ipairs(list) do if ListMatch(e) then out[#out+1]=e end end
+  if not SortNear then return out end
+  local rank=SubIdx>0 and ListOrders[key]
+  if not rank then
+    local d={}
+    for _,e in ipairs(out) do
+      local tp=ParsePos(e.c or (e.pts and e.pts[1] and e.pts[1].c))
+      d[e]=(cp and tp) and CalcDist(cp,tp) or math.huge
+    end
+    table.sort(out,function(a,b)
+      if d[a]~=d[b] then return d[a]<d[b] end
+      return a.n:lower()<b.n:lower()
+    end)
+    rank={}
+    for i,e in ipairs(out) do rank[e.n:lower()]=i end
+    ListOrders[key]=rank
+    return out
+  end
+  table.sort(out,function(a,b)
+    local ra,rb=rank[a.n:lower()] or math.huge,rank[b.n:lower()] or math.huge
+    if ra~=rb then return ra<rb end
+    return a.n:lower()<b.n:lower()
+  end)
+  return out
+end
+
+function SetSort(near)
+  SortNear=near; SubIdx=0; ActionPanelOpen=false; ActionIdx=1
+  if databank then databank.setStringValue("sort_near",near and "1" or "0") end
+  SetStatus("Lists: "..(near and "nearest first" or "by name"))
+end
+
+function AtlasBodies()
+  local bodies={}
+  for _,sys in pairs(Atlas or {}) do
+    for _,body in pairs(sys) do
+      local nm=type(body.name)=="table" and body.name[1] or body.name
+      if type(nm)=="string" and nm~="" and body.center then
+        local c=body.center
+        table.insert(bodies,{n=nm,c=string.format("::pos{0,0,%.4f,%.4f,%.4f}",c[1],c[2],c[3])})
+      end
+    end
+  end
+  table.sort(bodies,function(a,b) return a.n:lower()<b.n:lower() end)
+  return bodies
+end
+
+-- "search NAME": stay on the open list if it has a match, else go to the first that does.
+function SearchLists(q)
+  SubIdx=0; ActionPanelOpen=false; ActionIdx=1; ListOrders={}
+  ListSearch=q
+  if q=="" then SetStatus("Search cleared") return end
+  local function count(list) local n=0; for _,e in ipairs(list or {}) do if ListMatch(e) then n=n+1 end end; return n end
+  local wp,rt=count(PersonalWPs),count(PersonalRoutes)
+  local hits={{sec="WP",n=wp},{sec="ROUTES",n=rt}}
+  local all=wp+rt
+  for _,o in ipairs(OrgNames) do
+    local od=OrgData[o] or {}
+    local n=count(od.wps)+count(od.routes)
+    all=all+n; hits[#hits+1]={sec="ORG",org=o,n=n}
+  end
+  hits[#hits+1]={sec="ATLAS",n=count(AtlasBodies())}
+  local cur=SECTIONS[SectionIdx]
+  local stay=cur=="TIME CALC" and all>0
+  local first,found=nil,{}
+  for _,h in ipairs(hits) do
+    if h.n>0 then
+      first=first or h; found[#found+1]=(h.org or h.sec).." "..h.n
+      if h.sec==cur and h.org==ActiveOrg then stay=true end
+    end
+  end
+  if not first then ListSearch=""; SetStatus("Nothing found: "..q) return end
+  if not stay then
+    for i,sec in ipairs(SECTIONS) do if sec==first.sec then SectionIdx=i end end
+    ActiveOrg=first.org; ActiveContext=first.org or "personal"
+  end
+  SetStatus("Found "..table.concat(found,", ").."  (search = show all)",10)
+end
+
 function GetSubItems()
   local items={}
   local cp=GetCurrentPos()
   local sec=SECTIONS[SectionIdx]
 
+  local function noMatch() table.insert(items,{type="info",label="No match  —  type: search"}) end
   local function addWPWithPrint(wp, ctx)
     local tp=ParsePos(wp.c)
     local d=(cp and tp) and FormatDist(CalcDist(cp,tp)) or "---"
@@ -1553,8 +1652,8 @@ function GetSubItems()
   end
 
   if sec=="WP" then
-    for _,wp in ipairs(PersonalWPs) do addWPWithPrint(wp,"personal") end
-    if #items==0 then table.insert(items,{type="info",label="No waypoints  —  type: add NAME"}) end
+    for _,wp in ipairs(ListView("wp",PersonalWPs,cp)) do addWPWithPrint(wp,"personal") end
+    if #items==0 and ListSearch~="" then noMatch() elseif #items==0 then table.insert(items,{type="info",label="No waypoints  —  type: add NAME"}) end
 
   elseif sec=="ORG" then
     if ActiveOrg then
@@ -1562,8 +1661,8 @@ function GetSubItems()
       table.insert(items,{type="sync_org", label="Sync from Org",  org=ActiveOrg})
       table.insert(items,{type="push_org", label="Push to Org",    org=ActiveOrg})
       table.insert(items,{type="mark_wp",  label="Mark WP Here"})
-      local owps=(OrgData[ActiveOrg] and OrgData[ActiveOrg].wps) or {}
-      local orts=(OrgData[ActiveOrg] and OrgData[ActiveOrg].routes) or {}
+      local owps=ListView("owp",(OrgData[ActiveOrg] and OrgData[ActiveOrg].wps) or {},cp)
+      local orts=ListView("ort",(OrgData[ActiveOrg] and OrgData[ActiveOrg].routes) or {},cp)
       if #owps>0 then
         table.insert(items,{type="hdr",label="WPs"})
         for _,wp in ipairs(owps) do addWPWithPrint(wp,ActiveOrg) end
@@ -1572,7 +1671,8 @@ function GetSubItems()
         table.insert(items,{type="hdr",label="ROUTES"})
         for _,r in ipairs(orts) do addRouteWithPrint(r,ActiveOrg) end
       end
-      if #owps==0 and #orts==0 then
+      if #owps==0 and #orts==0 and ListSearch~="" then noMatch()
+      elseif #owps==0 and #orts==0 then
         table.insert(items,{type="info",label="No data — Sync, or: add NAME"})
       end
     else
@@ -1589,8 +1689,8 @@ function GetSubItems()
     end
 
   elseif sec=="ROUTES" then
-    for _,r in ipairs(PersonalRoutes) do addRouteWithPrint(r,"personal") end
-    if #items==0 then table.insert(items,{type="info",label="No routes  —  type: newroute NAME"}) end
+    for _,r in ipairs(ListView("rt",PersonalRoutes,cp)) do addRouteWithPrint(r,"personal") end
+    if #items==0 and ListSearch~="" then noMatch() elseif #items==0 then table.insert(items,{type="info",label="No routes  —  type: newroute NAME"}) end
 
   elseif sec=="SETTINGS" then
     table.insert(items,{type="mark_wp",  label="Mark WP Here"})
@@ -1598,6 +1698,7 @@ function GetSubItems()
     table.insert(items,{type="prev_stop",label="Prev Stop"})
     table.insert(items,{type="clear_nav",label="Clear Navigation"})
     table.insert(items,{type="markers",  label="World Markers: "..(MarkOn and "ON" or "OFF")})
+    table.insert(items,{type="sort",     label="Sort Lists: "..(SortNear and "NEAREST" or "BY NAME")})
     table.insert(items,{type="hdr",      label="BASE"})
     table.insert(items,{type="sync_base",label="Sync from Base"})
     table.insert(items,{type="push_base",label="Push to Base"})
@@ -1607,27 +1708,10 @@ function GetSubItems()
 
   elseif sec=="ATLAS" then
     if Atlas then
-      local bodies={}
-      for _,sys in pairs(Atlas) do
-        for _,body in pairs(sys) do
-          local nm=type(body.name)=="table" and body.name[1] or body.name
-          if type(nm)=="string" and nm~="" and body.center then
-            local c=body.center
-            local pos=string.format("::pos{0,0,%.4f,%.4f,%.4f}",c[1],c[2],c[3])
-            table.insert(bodies,{n=nm,pos=pos})
-          end
-        end
+      for _,b in ipairs(ListView("atlas",AtlasBodies(),cp)) do
+        table.insert(items,{type="atlas",n=b.n,c=b.c})
       end
-      table.sort(bodies,function(a,b) return a.n:lower()<b.n:lower() end)
-      local q=AtlasSearch~="" and AtlasSearch:lower() or nil
-      for _,b in ipairs(bodies) do
-        if not q or b.n:lower():find(q,1,true) then
-          table.insert(items,{type="atlas",n=b.n,c=b.pos})
-        end
-      end
-      if q and #items==0 then
-        table.insert(items,{type="info",label="No match: "..AtlasSearch})
-      end
+      if #items==0 and ListSearch~="" then noMatch() end
     else
       table.insert(items,{type="info",label="Atlas not loaded"})
     end
@@ -1661,6 +1745,7 @@ function GetSubItems()
     local cp=GetCurrentPos()
     local function legT(a,b) if not (a and b) then return nil end return CalcTravelTime(CalcDist(a,b)) or 0 end
     local function addWPs(hdr,wps,ctx)
+      wps=ListView("twp"..ctx,wps,cp)
       if #wps==0 then return end
       table.insert(items,{type="hdr",label=hdr})
       for _,wp in ipairs(wps) do
@@ -1669,6 +1754,7 @@ function GetSubItems()
     end
     -- Whole route: here -> stop 1 -> ... -> last stop, each leg a full stop
     local function addRoutes(hdr,rts,ctx)
+      rts=ListView("trt"..ctx,rts,cp)
       if #rts==0 then return end
       table.insert(items,{type="hdr",label=hdr})
       for _,r in ipairs(rts) do
@@ -1689,7 +1775,8 @@ function GetSubItems()
       addWPs(org:upper().." WPs",od.wps or {},org)
       addRoutes(org:upper().." ROUTES",od.routes or {},org)
     end
-    if #items<=2 then table.insert(items,{type="info",label="No waypoints or routes"}) end
+    if #items<=2 and ListSearch~="" then noMatch()
+    elseif #items<=2 then table.insert(items,{type="info",label="No waypoints or routes"}) end
   end
 
   return items
@@ -1877,8 +1964,10 @@ function DrawHUD()
     h[#h+1]='<div class="nav" style="color:rgb(65,85,115);">&#9658; No target</div>'
   end
   local secLabel=SECTIONS[SectionIdx]
-  if secLabel=="ATLAS" and AtlasSearch~="" then secLabel="ATLAS  /"..AtlasSearch end
+  local isList=secLabel~="SETTINGS" and (secLabel~="ORG" or ActiveOrg)
   if secLabel=="ORG" and ActiveOrg then secLabel="ORG  &#8250;  "..ActiveOrg end
+  if isList and ListSearch~="" then secLabel=secLabel.."  /"..ListSearch:gsub("[<>&]",""):sub(1,14) end
+  if isList and SortNear then secLabel=secLabel.."  (nearest)" end
   h[#h+1]=string.format('<div class="ph">&#8592; %s</div>', secLabel)
 
   -- scroll window: center around the actual item position of the selected entry
@@ -2019,7 +2108,10 @@ function ActivateMenuItem()
   elseif item.type=="prev_stop"  then PrevStop()
   elseif item.type=="clear_nav"  then ClearWaypoint(); SetStatus("Nav cleared")
   elseif item.type=="markers"    then SetMarkers(not MarkOn); SetStatus("Markers: "..(MarkOn and "ON" or "OFF"))
+  elseif item.type=="sort"       then
+    local at=SubIdx; SetSort(not SortNear); SubIdx=at   -- stay on this button
   elseif item.type=="org_entry"  then
+    ListOrders={}
     ActiveOrg=item.n; ActiveContext=item.n; SubIdx=1
   elseif item.type=="sync_base"  then RequestSync(BaseChannel)
   elseif item.type=="sync_org"   then
@@ -2482,7 +2574,7 @@ local t=Trim(text); local lo=t:lower()
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════")
-  system.print("  NAVIGATOR v2.3.5  (No Screen)")
+  system.print("  NAVIGATOR v2.3.6  (No Screen)")
   system.print("═══════════════════════════════")
   system.print("add NAME              save a WP where your ship is now")
   system.print("add NAME ::pos{..}    save a WP at those coordinates")
@@ -2512,8 +2604,9 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("org NAME               switch active context")
   system.print("importarch             import Arch SavedLocations as WPs from navdatabank")
   system.print("importsaga             import all SAGA routes from navdatabank")
-  system.print("search NAME            filter atlas by name")
-  system.print("search                 clear atlas filter")
+  system.print("search NAME            find it in your places, routes, orgs and the atlas")
+  system.print("search                 show everything again")
+  system.print("sort near / sort name  lists nearest first, or by name")
   system.print("coords NAME            print WP coords to console")
   system.print("list / routes          list items")
   system.print("status                 show current nav")
@@ -2564,10 +2657,15 @@ end
 
 local srQ=t:match("^[Ss][Ee][Aa][Rr][Cc][Hh]%s*(.*)")
 if srQ~=nil then
-  AtlasSearch=Trim(srQ)
-  SubIdx=0
-  if AtlasSearch=="" then SetStatus("Atlas filter cleared")
-  else SetStatus("Atlas filter: "..AtlasSearch) end
+  SearchLists(Trim(srQ))
+  DrawHUD(); return
+end
+
+if lo=="sort" or lo:match("^sort%s") then
+  local how=Trim(lo:sub(5))
+  if how=="near" or how=="nearest" or how=="distance" then SetSort(true)
+  elseif how=="name" or how=="az" then SetSort(false)
+  else SetStatus("Lists: "..(SortNear and "nearest first" or "by name").."  (sort near / sort name)",8) end
   DrawHUD(); return
 end
 
@@ -2625,9 +2723,16 @@ end
 -- rename OLD > NEW / renameroute OLD > NEW   ('>' lets names contain spaces)
 local rnKind=lo:match("^(%a+)")
 if rnKind=="rename" or rnKind=="renameroute" then
-  local o,n=t:sub(#rnKind+1):match("^(.-)>(.*)$")
+  local arg=Trim(t:sub(#rnKind+1))
+  local o,n=arg:match("^(.-)>(.*)$")
   o=o and Trim(o) or ""; n=n and Trim(n) or ""
-  if o=="" or n=="" then SetStatus("Usage: "..rnKind.." OLD NAME > NEW NAME"); return end
+  if not arg:find(">",1,true) then
+    -- No '>': take the longest saved name the text starts with, the rest is the new name
+    for _,e in ipairs(rnKind=="rename" and ContextWPs() or ContextRoutes()) do
+      if #e.n>#o and arg:sub(1,#e.n+1):lower()==e.n:lower().." " then o=e.n; n=Trim(arg:sub(#e.n+2)) end
+    end
+  end
+  if o=="" or n=="" then SetStatus("Usage: "..rnKind.." OLD NAME > NEW NAME  (needs the > between)",8); return end
   if rnKind=="rename" then RenameWP(o,n) else RenameRoute(o,n) end
   return
 end

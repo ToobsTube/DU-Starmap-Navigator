@@ -1,4 +1,4 @@
-# DU Starmap Navigator v2.3.5 — Setup & User Guide
+# DU Starmap Navigator v2.3.6 — Setup & User Guide
 
 ## Overview
 
@@ -277,6 +277,10 @@ Long lists show a scrollbar on the right edge: click the arrows to step one row 
 - **[Org name]** — org waypoints (appear after first org sync)
 - **ATLAS** — all bodies in the game. The list uses both the left and middle panels (two columns). Click a body, then **NAVIGATE TO BODY**.
 
+### Finding a place
+- **Search:** click **SETTINGS → SEARCH**, then type part of a name in Lua chat. Or type `search NAME` in chat at any time. It looks through your waypoints, routes (by their stops' names too), org places, and the atlas. If the open tab has no match, Navigator opens the first tab that does, and the status line shows how many each tab has. The list titles show what you searched for. **CLEAR SEARCH**, or `search` on its own, shows everything again.
+- **Nearest first:** click the **SORT** button in SETTINGS, or type `sort near`. The closest places go to the top of every list, and routes count from their first stop. The list titles show `near`. The order updates when you open a tab, or once you haven't clicked anything for 15 seconds, so rows don't move while you're clicking. `sort name` goes back to A-Z. Your choice is remembered.
+
 ### Navigation panel buttons
 | Button | What it does |
 |--------|-------------|
@@ -309,10 +313,12 @@ Click **SETTINGS** in the footer. The panel shows the version, ship ID, base cha
 | FIRST ORG SYNC | Shows a hint — type `firstsync CHANNEL` in Lua chat to add a new org |
 | THEME | Opens the Theme Editor color picker |
 | WORLD MARKERS: ON/OFF | Shows or hides floating markers over your saved places as you look around. See [World Markers](#world-markers) |
+| SEARCH / CLEAR SEARCH | Prompts you in chat for a name to find on any tab. While a search is on, the button clears it. See [Finding a place](#finding-a-place) |
+| SORT: BY NAME / SORT: NEAREST | Shows how the lists are sorted. Click it to switch |
 | HELP | Shows what the buttons do and the most-used chat commands, right on the screen |
 | BACK | Returns to the navigation panel |
 
-> **Starting the ship PB with a switch?** Everything on the screen works, and so do chat commands and the buttons that ask for input in chat (NEW ROUTE, RENAME, SET COORDS, FIRST ORG SYNC). What you won't see is anything the board prints to the Lua console: its start-up messages, `nhelp`, `list`, `routes`, and `status`. The Navigator widget won't appear either. Use the HELP panel for help, or start the PB by hand when you need console output.
+> **Starting the ship PB with a switch?** Everything on the screen works, and so do chat commands and the buttons that ask for input in chat (NEW ROUTE, RENAME, SET COORDS, SEARCH, FIRST ORG SYNC). What you won't see is anything the board prints to the Lua console: its start-up messages, `nhelp`, `list`, `routes`, and `status`. The Navigator widget won't appear either. Use the HELP panel for help, or start the PB by hand when you need console output.
 >
 > PRINT COORDS is the exception if you have a flight-script databank linked: Navigator also writes the coordinates there as `nav_print` (`NAME|::pos{...}`), and a flight script that reads that key prints them to your console from the seat.
 
@@ -323,7 +329,7 @@ When you navigate to a waypoint, route stop, or body, Navigator sets it as your 
 
 ### Guided Chat Buttons
 
-NEW ROUTE, ADD STOP, RENAME, and SET COORDS work by prompting you in chat. When you click one, a status message appears telling you what to type. Your next message in Lua chat is consumed as the input — normal commands are bypassed until you respond (or until the PB restarts if you want to cancel).
+NEW ROUTE, ADD STOP, RENAME, SET COORDS, and SEARCH work by prompting you in chat. When you click one, a status message appears telling you what to type. Your next message in Lua chat is consumed as the input — normal commands are bypassed until you respond (or until the PB restarts if you want to cancel).
 
 **Example — rename a waypoint:**
 1. Click the waypoint in the left panel to select it.
@@ -340,6 +346,8 @@ Type these in Lua chat while the PB is running. Most editing actions can also be
 | `add NAME` | Add a waypoint at your current position |
 | `rename NEWNAME` | Rename the selected WP, route, or stop |
 | `setpos ::pos{...}` | Update coords of the selected WP or stop |
+| `search NAME` | Find a place by name on any tab. `search` alone shows everything again |
+| `sort near` / `sort name` | List the nearest places first, or go back to A-Z |
 | `heading` | Show which way the ship is facing now (0 = north, 90 = east) |
 | `heading 45` | Set the selected waypoint's parking heading. Also `heading here` (the way you're facing now), `heading clear`, or `heading NAME > 45` |
 | `del` | Delete the selected WP, route, or stop. Type it twice (within 15 s) to confirm. Locked WPs must be unlocked first |
@@ -452,9 +460,13 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | WP | Your personal waypoints. Each waypoint shows its `::pos{}` coords below it (dimmed). Select the waypoint name and press Alt+Right to navigate. |
 | ORG | Org waypoints and routes (after syncing). |
 | ROUTES | Your personal routes. Each route lists its stops as sub-items with distance from current position. Select a stop name and press Alt+Right to navigate directly to that stop. |
-| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions, and World Markers on/off. |
+| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions, World Markers on/off, and Sort Lists (by name or nearest first). |
 | ATLAS | All game bodies. Select one and press Alt+Right to navigate to it. |
 | TIME CALC | Travel time to all your waypoints from current position. |
+
+### Finding a place
+- **Search:** type `search NAME` with part of a name. It looks through your waypoints, routes (by their stops' names too), org places, and the atlas. If the open list has no match, Navigator opens the first one that does, and the status line shows how many each has. The list title shows what you searched for. Type `search` on its own to show everything again.
+- **Nearest first:** type `sort near`, or use **SETTINGS → Sort Lists**. The closest places go to the top of every list, and routes count from their first stop. The order holds still while you're moving through a list, and updates when you go back to the left panel. `sort name` goes back to A-Z. Your choice is remembered.
 
 ### Chat Commands (no screen version)
 | Command | Description |
@@ -462,11 +474,11 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | `add NAME` | Add a waypoint at your current position. If NAME already exists, that waypoint moves to where you are now |
 | `add NAME ::pos{...}` | Add a waypoint at those coords. If NAME already exists, its coords are replaced |
 | `del NAME` | Delete a waypoint by name. Type it twice (within 15 s) to confirm. Locked WPs must be unlocked first |
-| `rename OLD NAME > NEW NAME` | Rename a waypoint (keeps its coords and lock) |
+| `rename OLD NAME > NEW NAME` | Rename a waypoint (keeps its coords and lock). The `>` can be left out when the old name matches a saved one |
 | `heading` | Show which way the ship is facing now (0 = north, 90 = east) |
 | `heading NAME > 45` | Set a waypoint's parking heading. Also `heading NAME > here` (the way you're facing now) or `heading NAME > clear` |
 | `newroute NAME` | Create a new route |
-| `renameroute OLD NAME > NEW NAME` | Rename a route (keeps its stops) |
+| `renameroute OLD NAME > NEW NAME` | Rename a route (keeps its stops). The `>` can be left out here too |
 | `addstop ROUTE > WAYPOINT NAME` | Add a saved waypoint as the last stop on a route |
 | `addstop ROUTE > ::pos{...}` | Add coordinates as the last stop on a route |
 | `addstop ROUTE > NAME; NAME; ...` | Add several stops at once, in that order |
@@ -486,8 +498,9 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | `push` | Push to personal base |
 | `orgpush` | Push to the active org |
 | `org NAME` | Switch active org context |
-| `search NAME` | Filter atlas by name |
-| `search` | Clear atlas filter |
+| `search NAME` | Find a place by name in your waypoints, routes, orgs, and the atlas |
+| `search` | Show everything again |
+| `sort near` / `sort name` | List the nearest places first, or go back to A-Z |
 | `hudpos X Y` | Move the HUD while seated (e.g. `hudpos 10 20`) |
 | `hudpos` | Show current HUD position |
 | `status` | Show current nav target and distance |
