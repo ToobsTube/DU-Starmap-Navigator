@@ -108,6 +108,13 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
+### Setup guide for an in-game screen
+
+A clickable, step-by-step guide to installing and using Navigator, shown on a screen in the game. It covers ships, personal bases, org bases, and common problems. It's optional and separate from the Navigator boards. Pick one:
+
+- [Navigator_Guide_Screen.lua](dist/guide/Navigator_Guide_Screen.lua) — needs only a screen. Copy all of it, edit the screen's content, choose Lua, and paste.
+- [Navigator_Guide.txt](dist/guide/Navigator_Guide.txt) — for a programming board linked to one or more screens. Copy all of it, right-click the board, and choose Advanced → Paste Lua configuration from clipboard. Then turn the board on.
+
 ---
 
 ## Quick Start
@@ -139,6 +146,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ## Documentation
 
+- **[In-game setup guide](#setup-guide-for-an-in-game-screen)** — The setup steps on a screen in the game.
 - **[INSTRUCTIONS.md](INSTRUCTIONS.md)** — Full setup guide: hardware, slot connections, export parameters, all chat commands, and troubleshooting.
 - **[THEME_GUIDE.md](THEME_GUIDE.md)** — How to use the Theme Editor, chat commands, and sharing themes between PBs.
 
