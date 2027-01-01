@@ -183,9 +183,9 @@ end
 
 -- ── The tabs. Each returns its steps: t = title, s = name in the list,
 --    done = the green box (left out when nil), draw = the page ──
-local function ShipTab() return {
+local function ShipTab() local steps={
   { s="What it does", t="What Navigator does", head="WHERE THIS ENDS",
-    done="By step 6, Navigator will be running on your ship.",
+    done=isScr and "By step 6, Navigator will be running on your ship." or "By step 7, Navigator will be running on your ship.",
     draw=function()
       local y=intro("Navigator remembers your places and puts the one you pick on your DU map.")+14
       y=rows({
@@ -222,7 +222,7 @@ local function ShipTab() return {
       if not isScr then
         para("small","Lets you change the menu's colors with the mouse. Everything else works without it.",X2+18,329,HW-20,C.text,22)
       end
-      note("Already use a flight script? Leave its databank where it is. You can link that one too, in step 5.",416)
+      note("Already use a flight script? Leave its databank where it is. You can link that one too, in step "..(isScr and 5 or 6)..".",416)
     end },
   { s="Install", t="Put Navigator on the board",
     done="Navigator on the board. Leave it off for now.",
@@ -249,9 +249,24 @@ local function ShipTab() return {
       text("h2","NOT RIGHT?",X,326,C.warn)
       local y=note("A part is missing from the list: link it to the board, then turn the board off and on.",352,C.text)+4
       y=note("It says \"unrecognized\": that slot has the wrong kind of part.",y,C.text)+4
-      note(isScr and "More problems and fixes are on the HELP tab." or "No menu? Press Left Shift. It shows and hides the menu.",y,C.text)
+      note(isScr and "More problems and fixes are on the HELP tab." or "No menu? Press Left Shift. It shows and hides the menu. Menu won't move? Sit in your seat, hold Alt, and check the keys from step 3.",y,C.text)
     end },
-} end
+}
+  if not isScr then table.insert(steps,3,{ s="Set up the keys", t="Set up the arrow keys",
+    done="Your arrow keys set for these four controls.",
+    draw=function()
+      local y=intro("The menu uses DU's piloting controls, so put those on your arrow keys. You only do this once.")+4
+      y=numbered({"Press Esc and open the controls settings.","Find the PILOTING section.","Set these four controls:"},y)-8
+      for i,k in ipairs({{"Ascend","Up arrow"},{"Descend","Down arrow"},{"Strafe left","Left arrow"},{"Strafe right","Right arrow"}}) do
+        local x,ky=X+32+((i-1)%2)*340,y+((i-1)//2)*42
+        box(x,ky,326,34,C.black,C.line)
+        text("small",k[1],x+14,ky+17,C.text) text("h2",k[2],x+312,ky+17,C.good,AlignH_Right)
+      end
+      y=note("Once Navigator is running, you'll hold Alt and press these to use the menu.",y+106,C.text)+6
+      note("Prefer your old keys? Alt + whatever you have on those four controls works too.",y)
+    end }) end
+  return steps
+end
 
 local function UseTab() return {
   { s="Save a place", t="Save a place",
@@ -455,7 +470,7 @@ local function OrgTab() return {
         local x=X+(i-1)*(HW+20)
         box(x,176,HW,150,C.panel,C.line)
         text("h2",b[1],x+16,200,C.accent)
-        text("small","ScriptRepo collection:",x+16,228,C.dim) text("code","toobstube/"..b[2],x+16,250,C.warn)
+        text("small","ScriptRepo collection by toobstube:",x+16,228,C.dim) text("code",b[2],x+16,250,C.warn)
         text("small","Or the .txt in the release ZIP with:",x+16,280,C.dim) text("code",b[3],x+16,302,C.warn)
       end
       local y=note("ScriptRepo: PUBLIC tab, pick the collection, COPY JSON. File: open the .txt and copy all of it.",354,C.text)+8
@@ -555,7 +570,7 @@ local function HelpTab() return {
         {"push","sends places to your base"},{"search NAME","finds a place in any list"},
         {"sort near","puts the closest places first"},{"markers on","shows your places in the world"},
         {"nav off","clears where you're going"}},112,200)+14
-      note("The full instructions are in the release ZIP, and online at:",y,C.text)
+      note("See them all on the COMMANDS tab. Full instructions are in the ZIP and at:",y,C.text)
       text("code","github.com/ToobsTube/DU-Starmap-Navigator",X,y+24,C.warn)
     end },
   { s="GitHub page", t="Navigator on GitHub",
@@ -569,10 +584,102 @@ local function HelpTab() return {
       text("h2","OR TYPE IT IN",x,y,C.accent)
       text("code","github.com/ToobsTube/",x,y+30,C.warn) text("code","DU-Starmap-Navigator",x,y+52,C.warn)
     end },
+  not isScr and { s="Menu won't move", t="The menu won't move",
+    draw=function()
+      local y=intro("The menu follows four of DU's piloting controls. Press Esc, open the controls settings, and check the PILOTING section:")+8
+      y=rows({{"ASCEND","Up arrow"},{"DESCEND","Down arrow"},{"STRAFE LEFT","Left arrow"},{"STRAFE RIGHT","Right arrow"}},y)+14
+      y=note("Hold Alt while you press them, and sit in your seat.",y,C.text)+8
+      note("Left and Right seem backwards? They swap when the menu opens to the left. The arrows in the menu show which way.",y)
+    end } or nil,
 } end
 
+-- Every chat command. Each page: name in the list, title, width of the command boxes, rows.
+local function CommandTab()
+  local pages={
+    {"Places","Places",330,isScr and {
+      {"add NAME","saves where you are now"},{"add NAME ::pos{..}","saves those coordinates"},
+      {"rename NEW NAME","renames the selected item"},{"setpos ::pos{..}","moves the selected place or stop"},
+      {"del","deletes the selected item (type it twice)"},{"lock","locks it: no push, no change by sync"},
+      {"unlock","unlocks it"},{"heading","shows which way you're facing"},
+      {"heading 45","sets its parking heading (or: here, clear)"},{"list","prints your places in Lua chat"}}
+    or {{"add NAME","saves where you are now"},{"add NAME ::pos{..}","saves those coordinates"},
+      {"rename OLD > NEW","renames a place"},{"del NAME","deletes it (type it twice)"},
+      {"lock NAME","locks it: no push, no change by sync"},{"unlock NAME","unlocks it"},
+      {"coords NAME","prints its coordinates in Lua chat"},{"heading","shows which way you're facing"},
+      {"heading NAME > 45","sets its parking heading (or: here, clear)"},{"list","prints your places in Lua chat"}}},
+    {"Routes",isScr and "Routes (click the route first)" or "Routes",330,isScr and {
+      {"newroute NAME","makes an empty route"},{"addstop PLACE","adds a saved place as the last stop"},
+      {"addstop A; B; C","adds several, in that order"},{"addstop ::pos{..}","adds coordinates as a stop"},
+      {"delstop 2","removes stop 2 (type it twice)"},{"del","deletes the selected item (type it twice)"},
+      {"nav","starts the route at stop 1"},{"next","goes on to the next stop"},
+      {"prev","goes back one stop"},{"routes","prints your routes in Lua chat"}}
+    or {{"newroute NAME","makes an empty route"},{"addstop ROUTE > PLACE","adds a saved place as the last stop"},
+      {"addstop ROUTE > A; B; C","adds several, in that order"},{"addstop ROUTE > here","adds the place you're flying to"},
+      {"delstop ROUTE 2","removes stop 2 (type it twice)"},{"renameroute OLD > NEW","renames a route"},
+      {"delroute NAME","deletes it (type it twice)"},{"next","goes on to the next stop"},
+      {"prev","goes back one stop"},{"routes","prints your routes in Lua chat"}}},
+    {"Find and fly","Find a place and fly to it",250,isScr and {
+      {"search NAME","finds it in any list"},{"search","shows everything again"},
+      {"sort near","puts the closest places first"},{"sort name","goes back to A-Z"},
+      {"nav","goes to the selected place"},{"nav off","clears where you're going"},
+      {"status","prints where you're going"},{"nhelp","prints every command in Lua chat"}}
+    or {{"search NAME","finds it in any list"},{"search","shows everything again"},
+      {"sort near","puts the closest places first"},{"sort name","goes back to A-Z"},
+      {"nav NAME","goes to a place or starts a route"},{"nav off","clears where you're going"},
+      {"autofly on","moves through a route's stops by itself"},{"autofly off","stops doing that"},
+      {"status","prints where you're going"},{"nhelp","prints every command in Lua chat"}}},
+    {"Sync and import","Sync and import",250,isScr and {
+      {"sync","gets places from your base"},{"push","sends your places to your base"},
+      {"firstsync CHANNEL","connects to an org for the first time"},{"orgsync","gets places for the open org tab"},
+      {"orgpush","sends that tab's places to the org"},{"awpunlock NAME","AWP mode: frees another ship's pad"},
+      {"importarch","copies places from Arch HUD"},{"importsaga","copies routes from Saga"}}
+    or {{"sync","gets places from your base"},{"push","sends your places to your base"},
+      {"firstsync CHANNEL","connects to an org for the first time"},{"org NAME","switches to that org"},
+      {"orgsync","gets that org's places"},{"orgpush","sends your places for that org to it"},
+      {"importarch","copies places from Arch HUD"},{"importsaga","copies routes from Saga"}}},
+    {isScr and "Markers" or "Markers and menu",isScr and "World markers" or "World markers and the menu",250,{
+      {"markers on","shows your places in the world"},{"markers off","hides them"},
+      {"markers count 20","shows the nearest 20 (up to 50)"},{"markers rate 15","updates less often, if your game is slow"},
+      {"markers test","prints a check in Lua chat"}}},
+    {"Themes","Themes (ships, base and org Admin)",330,{
+      {"theme","prints the colors you have now"},{"theme accent #00C8FF","changes one color"},
+      {"theme save NAME","saves your colors under a name"},{"theme load NAME","uses a saved theme"},
+      {"theme profiles","lists your saved themes"},{"theme export","prints a theme you can copy"},
+      {"theme import T:..","loads a copied theme"},{"theme push","ships: sends your theme to your base"},
+      {"theme reset","goes back to the normal colors"}}},
+    {"At your base","At your base board",250,{
+      {"tab NAME","opens an org's tab (pads: tab awp)"},{"add NAME ::pos{..}","adds a place on the open tab"},
+      {"rename NEW NAME","renames the selected item"},{"setpos ::pos{..}","moves the selected place"},
+      {"del","deletes the selected item"},{"listorgs","prints the orgs it has saved"},
+      {"allow NAME","lets a player or ship sync"},{"deny NAME","takes them off the list"},
+      {"allowlist","prints who can sync"}}},
+    {"At an org base","At the org's Admin board",250,{
+      {"add NAME ::pos{..}","adds a place"},{"rename NEW NAME","renames the selected item"},
+      {"setpos ::pos{..}","moves the selected place"},{"del","deletes the selected item"},
+      {"addmember NAME","their pushes skip PENDING"},{"removemember NAME","their pushes wait in PENDING again"},
+      {"listmembers","prints the member list"},{"setorg NAME","changes the org's name"},
+      {"setch CHANNEL","changes the org's channel"}}},
+  }
+  if not isScr then
+    for _,c in ipairs({{"hudpos 13 15","moves the menu (% across, % down)"},
+      {"hudside left","opens the menu to the left (or: right)"},{"hudside auto","goes by where the menu is"}}) do
+      table.insert(pages[5][4],c)
+    end
+  end
+  local out={}
+  for i,pg in ipairs(pages) do
+    out[i]={s=pg[1],t=pg[2],draw=function()
+      local y=commands(pg[4],106,pg[3])+12
+      if #pg[4]<9 then note("Words in CAPITALS are yours to fill in. You don't have to type in capitals.",y+6) end
+    end}
+  end
+  return out
+end
+
 -- ── Frame ──
-local Tabs={{"SHIP",ShipTab},{"USE IT",UseTab},{"BASE",BaseTab},{"ORG BASE",OrgTab},{"HELP",HelpTab}}
+-- name, pages, x and width of its button
+local Tabs={{"SHIP",ShipTab,286,92},{"USE IT",UseTab,386,106},{"BASE",BaseTab,500,96},
+  {"ORG BASE",OrgTab,604,136},{"HELP",HelpTab,748,92},{"COMMANDS",CommandTab,848,150}}
 local Steps=Tabs[Tab][2]()
 if Page>#Steps then Page=#Steps end    -- BACK into the previous tab lands on its last step
 
@@ -583,10 +690,10 @@ line(0,50,1024,50,C.line) line(266,50,266,549,C.line) line(0,549,1024,549,C.line
 
 local goT,goP
 for i,t in ipairs(Tabs) do
-  local x=X+(i-1)*144
-  local on,hov=i==Tab,hit(x,7,136,36)
-  box(x,7,136,36,(on or hov) and C.sel or C.bg,on and C.accent or C.line)
-  text("h2",t[1],x+68,25,on and C.text or C.dim,AlignH_Center)
+  local x,w=t[3],t[4]
+  local on,hov=i==Tab,hit(x,7,w,36)
+  box(x,7,w,36,(on or hov) and C.sel or C.bg,on and C.accent or C.line)
+  text("h2",t[1],x+w/2,25,on and C.text or C.dim,AlignH_Center)
   if hov and released then goT,goP=i,1 end
 end
 for i,st in ipairs(Steps) do
@@ -598,7 +705,7 @@ for i,st in ipairs(Steps) do
   if hov and released then goT,goP=Tab,i end
 end
 -- These pages differ per ship version: show which one, and let a click swap it.
-if Tab==1 or Tab==2 or (Tab==3 and Page==6) or (Tab==4 and Page==6) then
+if Tab==1 or Tab==2 or (Tab==3 and Page==6) or (Tab==4 and Page==6) or (Tab==6 and Page<6) then
   local hov=hit(10,482,246,54)
   box(10,482,246,54,hov and C.sel or C.panel,C.line)
   text("small","Showing: "..(isScr and "SCREEN" or "NO SCREEN"),24,498,C.text)
@@ -618,9 +725,9 @@ end
 if button("BACK",20,559,150,44,Tab>1 or Page>1) then
   if Page>1 then goT,goP=Tab,Page-1 else goT,goP=Tab-1,99 end
 end
-text("small",Tabs[Tab][1]..(Tab==5 and "" or "  -  step "..Page.." of "..#Steps),512,581,C.dim,AlignH_Center)
+text("small",Tabs[Tab][1]..(Tab==5 and "" or (Tab==6 and "  -  page " or "  -  step ")..Page.." of "..#Steps),512,581,C.dim,AlignH_Center)
 local last=Page==#Steps
-if button(last and Tabs[Tab+1] and Tabs[Tab+1][1].." >" or "NEXT",854,559,150,44,not last or Tab<#Tabs) then
+if button(last and Tab<5 and Tabs[Tab+1][1].." >" or "NEXT",854,559,150,44,not last or Tab<#Tabs) then
   if last then goT,goP=Tab+1,1 else goT,goP=Tab,Page+1 end
 end
 if goT then Tab,Page=goT,goP end

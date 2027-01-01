@@ -120,7 +120,7 @@ All files are in the `dist/` folder. Tools (backup/restore, databank inspector) 
 
 ### Setup guide for an in-game screen
 
-A clickable, step-by-step guide to installing and using Navigator, shown on a screen in the game. It covers ships, personal bases, org bases, and common problems. It's optional and separate from the Navigator boards. Pick one:
+A clickable, step-by-step guide to installing and using Navigator, shown on a screen in the game. It covers ships, personal bases, org bases, common problems, and the chat commands. It's optional and separate from the Navigator boards. Pick one:
 
 - [Navigator_Guide_Screen.lua](dist/guide/Navigator_Guide_Screen.lua) — needs only a screen. Copy all of it, edit the screen's content, choose Lua, and paste.
 - [Navigator_Guide.txt](dist/guide/Navigator_Guide.txt) — for a programming board linked to one or more screens. Copy all of it, right-click the board, and choose Advanced → Paste Lua configuration from clipboard. Then turn the board on.

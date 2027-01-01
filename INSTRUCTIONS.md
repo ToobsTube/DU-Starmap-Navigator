@@ -498,6 +498,19 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 
 **Which way the menu opens:** with the main panel on the left half of the screen, the other panels open to its right. On the right half, they open to its left. To choose a side yourself, use **SETTINGS → Menu Opens**, or type `hudside left`, `hudside right`, or `hudside auto`. Your choice is remembered.
 
+### Set Up the Arrow Keys
+
+The menu uses DU's own piloting controls, so the arrow keys only work once you assign them. Press **Esc**, open the controls settings, and set these in the **Piloting** section:
+
+| Control | Key |
+|---------|-----|
+| Ascend | Up arrow |
+| Descend | Down arrow |
+| Strafe left | Left arrow |
+| Strafe right | Right arrow |
+
+You only do this once. If you'd rather keep your old keys, Alt plus whatever you have on those four controls works too.
+
 ### Navigation Controls
 | Keys | Action |
 |------|--------|
