@@ -353,6 +353,27 @@ local function UseTab() return {
         {"SAGA","Use the Saga file from the release ZIP on your seat."}},y-14)
       note("The Arch and Saga steps are in the INSTRUCTIONS file in that ZIP.",y+186)
     end },
+  isScr and { s="AWP mode", t="Big buttons for a work ship (optional)",
+    done="A button for each pad your work ship uses.",
+    draw=function()
+      local y=intro("An AWP is a small work ship for getting around your base. AWP mode gives it big buttons.")+4
+      y=numbered({"Click SETTINGS, then AWP MODE.",
+        "Park on a pad and tap SAVE HERE.",
+        "Tap a pad to set it as your destination.",
+        "Tap its padlock to lock it to this ship.",
+        "Tap SYNC to share pads with your other AWP ships."},y)
+      note("Pads are kept apart from your waypoints, so regular ships never get them. To SYNC, the base needs v2.4.0 too. ScriptRepo boards from before v2.4.0: click COPY JSON and paste again first.",y+6)
+    end }
+  or { s="Move the menu", t="Move the menu",
+    done="The menu where you want it, opening the way you like.",
+    draw=function()
+      intro("Type these in Lua chat. 13 15 means 13% across, 15% down:")
+      local y=commands({{"hudpos 13 15","puts it back where it started"},
+        {"hudpos 78 15","puts it on the right side"},
+        {"hudside left","always opens to the left"},{"hudside auto","goes by where the menu is"}},152,220)+14
+      y=note("On the right half of your screen, the menu opens to the left.",y,C.text)+8
+      note("Then the keys swap too: Alt + Left goes in, and Alt + Right goes back. The arrows in the menu show which way.",y,C.warn)
+    end },
 } end
 
 local function BaseTab() return {

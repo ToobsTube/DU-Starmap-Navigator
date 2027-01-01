@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR ORG BASE - SYNC PB v2.3.6
+-- NAVIGATOR ORG BASE - SYNC PB v2.4.0
 -- Dual Universe Navigation System
 --
 -- PURPOSE: Read-only sync server. Safe to give "use element" to all
@@ -169,7 +169,7 @@ do
   system.print("[ORG-SYNC] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION   = "v2.3.6"
+local VERSION   = "v2.4.0"
 OrgChannel      = "NavOrg"   -- fallback; overridden by databank
 OrgName         = "Org"      -- fallback; overridden by databank
 WaypointList    = {}
@@ -302,6 +302,138 @@ function PushItem(kind,data)
     end
     PendingSession=nil; DrawScreen()
   end
+end
+
+-- ── AWP pads ─────────────────────────────────────────────────
+-- Points of small work ships, on their own channel; message formats are in the AWP
+-- part of base.lua. Both org boards change them on the shared databank, so each one
+-- calls AwpLoad right before a change and AwpSave right after. A member's changes go
+-- straight in; anyone else's wait in pending_awp. Keep in step with orgbase_admin.lua.
+AwpWPs={}; AwpId=""
+function AwpList() return AwpWPs end
+function AwpLoad()
+  local function jd(k) local v=databank and databank.getStringValue(k); return (v and v~="") and json.decode(v) or {} end
+  AwpWPs=jd("awp_wps"); AwpPending=jd("pending_awp")
+  AwpId=databank and databank.getStringValue("awp_id") or ""
+  if AwpId=="" and databank then   -- names this list: see AwpReceive in base.lua
+    AwpId=string.format("%d-%d",math.floor(system.getUtcTime()),construct and construct.getId() or 0)
+    databank.setStringValue("awp_id",AwpId)
+  end
+  return AwpWPs
+end
+function AwpSave()
+  if not databank then return end
+  AwpSort()
+  databank.setStringValue("awp_wps",json.encode(AwpWPs))
+  databank.setStringValue("pending_awp",json.encode(AwpPending))
+end
+-- Would this change do anything? Tried on a copy.
+function AwpChanges(d,s,near)
+  local function str(l) local t={} for _,w in ipairs(l) do t[#t+1]=w.n.."|"..w.c.."|"..(w.by or "") end return table.concat(t,"\n") end
+  local keep,copy=AwpWPs,{}
+  for i,w in ipairs(keep) do copy[i]={n=w.n,c=w.c,h=w.h,by=w.by} end
+  AwpWPs=copy; AwpApply(d,s,near); local changed=str(copy)~=str(keep); AwpWPs=keep
+  return changed
+end
+function AwpName(by) return by and (by:gsub("#%w+$","")) or nil end
+function AwpSort()   -- by name, with Pad-2 before Pad-10
+  local function k(s) return (s:lower():gsub("%d+",function(d) return ("0"):rep(9-#d)..d end)) end
+  table.sort(AwpList(),function(a,b) return k(a.n)<k(b.n) end)
+end
+function AwpTaken(name,except)
+  for _,e in ipairs(AwpList()) do if e~=except and e.n:lower()==name:lower() then return true end end
+  return false
+end
+-- One change from ship s. A point locked by another ship is left as it is.
+function AwpApply(d,s,near)
+  local L=AwpList()
+  local function id(x) return x:match("#(%w+)$") or x end   -- construct id: survives renaming the ship
+  local function other(e) return e.by and id(e.by)~=id(s) and not d.f end
+  local e,at
+  for i,w in ipairs(L) do if d.o and w.n:lower()==d.o:lower() then e,at=w,i end end
+  if not e then for i,w in ipairs(L) do if w.c==d.c then e,at=w,i end end end
+  if d.del then
+    if e and not other(e) then table.remove(L,at) end
+    return
+  end
+  if d.o then
+    if not e or other(e) then return end      -- deleted here, or not this ship's to change
+    if not AwpTaken(d.n,e) then e.n=d.n end
+    e.by=d.lk and s or nil
+    return
+  end
+  local p=ParsePos(d.c)
+  if not e and p then                         -- same pad, saved by two ships
+    for _,w in ipairs(L) do
+      local q=ParsePos(w.c)
+      if q and q.w==p.w and q.b==0 and p.b==0 and math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2)<=near then e=w end
+    end
+  end
+  if e then
+    if d.lk and not other(e) then e.by=s end
+    return
+  end
+  local n=d.n
+  if AwpTaken(n) then n=AutoName(n:match("^(.-)%-%d+$") or n,L) end   -- every ship starts at Pad-1
+  table.insert(L,{n=n,c=d.c,h=tonumber(d.h),by=d.lk and s or d.by})
+end
+function AutoName(prefix,list)
+  local i=1
+  while true do
+    local c=prefix.."-"..i; local taken=false
+    for _,v in ipairs(list) do if v.n:lower()==c:lower() then taken=true;break end end
+    if not taken then return c end; i=i+1
+  end
+end
+function ParsePos(s)
+  if not s or s=="" then return nil end
+  local w,b,x,y,z=s:match("::pos{(%d+),(%d+),([-%.%d]+),([-%.%d]+),([-%.%d]+)}")
+  if x then return {w=tonumber(w),b=tonumber(b),x=tonumber(x),y=tonumber(y),z=tonumber(z)} end
+  return nil
+end
+AwpSess={}; AwpOut={}
+function AwpChannel() return OrgChannel.."_AWP" end
+function AwpSend(tag,t) table.insert(AwpOut,"<"..tag..">"..json.encode(t):gsub('"',"@@@")); unit.setTimer("awp_tick",0.2) end
+function AwpReceive(message)
+  if not emitter then return end
+  local tag,raw=message:match("^<(Awp%a+)>(.*)$")
+  if tag~="AwpReq" and tag~="AwpSet" then return end
+  local ok,m=pcall(json.decode,((raw or ""):gsub("@@@",'"')))
+  if not ok or type(m)~="table" or not m.s then return end
+  if tag=="AwpReq" then
+    AwpLoad()
+    if m.id~=AwpId then AwpSend("AwpNew",{to=m.s,id=AwpId}) return end
+    AwpSess[m.s]={k=m.k or 0,items={},seen={},near=tonumber(m.near) or 5,pid=tostring(m.pid or "0"),pname=m.p or "Unknown"}
+  end
+  local ss=AwpSess[m.s]; if not ss then return end
+  if tag=="AwpSet" and not ss.seen[m.i] then ss.seen[m.i]=true; table.insert(ss.items,m) end
+  if #ss.items<ss.k then return end
+  -- everything is here: apply it or queue it, then answer with the whole list
+  AwpSess[m.s]=nil
+  LoadData(); AwpLoad(); NotePlayer("|pid:"..ss.pid.."|pname:"..ss.pname)
+  local member,waiting=IsWhitelisted(ss.pid),0
+  for i=#AwpPending,1,-1 do if AwpPending[i].from==m.s then table.remove(AwpPending,i) end end   -- this set is newer
+  for _,d in ipairs(ss.items) do
+    if d.c and (d.n or d.del) then
+      if member then AwpApply(d,m.s,ss.near)
+      elseif AwpChanges(d,m.s,ss.near) then
+        waiting=waiting+1
+        table.insert(AwpPending,{data=d,from=m.s,near=ss.near,pid=ss.pid,pname=ss.pname})
+      end
+    end
+  end
+  AwpSave()
+  AwpSend("AwpCount",{to=m.s,k=#AwpWPs,pend=waiting})
+  for _,w in ipairs(AwpWPs) do AwpSend("AwpPt",{n=w.n,c=w.c,h=w.h,by=w.by}) end
+  AwpSend("AwpDone",{to=m.s})
+  RequestCount=RequestCount+1; LastRequester=AwpName(m.s).." (AWP pads)"
+  system.print("[ORG-SYNC] AWP sync: "..ss.pname.." on "..AwpName(m.s).."  "..ss.k.." changes"..(waiting>0 and ", "..waiting.." waiting in PENDING" or ""))
+  DrawScreen()
+end
+function AwpTick()
+  if Sending then return end
+  local msg=table.remove(AwpOut,1)
+  if msg then emitter.send(AwpChannel(),msg) else unit.stopTimer("awp_tick") end
 end
 
 function StartSend(requester, targetChannel)
@@ -448,7 +580,7 @@ LoadData()
 ThemeSlots=LoadTheme()
 Palette=DeriveTheme(ThemeSlots)
 if screen   then screen.activate() end
-if receiver then receiver.setChannelList({OrgChannel}) end
+if receiver then receiver.setChannelList({OrgChannel,AwpChannel()}) end
 unit.setTimer("heartbeat",30)
 system.print("=== Org Sync "..VERSION.." ===  "..OrgName.."  ch:"..OrgChannel)
 system.print("WPs:"..#WaypointList.."  Routes:"..#RouteList)
@@ -506,12 +638,20 @@ SendIndex=SendIndex+1
 --[[@
 slot=-1
 event=onTimer(tag)
+args="awp_tick"
+]]
+AwpTick()
+
+
+--[[@
+slot=-1
+event=onTimer(tag)
 args="heartbeat"
 ]]
 LoadData()
 ThemeSlots=LoadTheme()
 Palette=DeriveTheme(ThemeSlots)
-if receiver then receiver.setChannelList({OrgChannel}) end
+if receiver then receiver.setChannelList({OrgChannel,AwpChannel()}) end
 system.print("[ORG-SYNC] Alive  ch:"..OrgChannel.."  WPs:"..#WaypointList.."  Routes:"..#RouteList.."  Served:"..RequestCount)
 DrawScreen()
 
@@ -521,6 +661,7 @@ slot=*
 event=onReceived(channel,message)
 args=*,*
 ]]
+if channel==AwpChannel() then AwpReceive(message); return end
 if message:find("<RequestSync>",1,true) then
   NotePlayer(message)
   if Sending then return end

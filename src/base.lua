@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR PERSONAL BASE v2.3.6
+-- NAVIGATOR PERSONAL BASE v2.4.0
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -127,13 +127,16 @@ local tabH=C
 local navTabs={
   {l="WAYPOINTS",v="wps"},
   {l=View=="stops" and ("◄ "..RouteNm:sub(1,14)) or "ROUTES",v="routes"},
-  {l=Ctx and ("◄ "..(Ctx:sub(1,12))) or "ORGS",v="orgs"},
+  {l=Ctx and Ctx~="AWP PADS" and ("◄ "..(Ctx:sub(1,12))) or "ORGS",v="orgs"},
+  {l="AWP PADS",v="awp"},
 }
+local Awp=(Ctx=="AWP PADS")
 setNextFillColor(Lp,TBr,TBg,TBb,1) addBox(Lp,0,0,SW,tabH)
 local tabW=math.floor(SW/#navTabs)
 for i,tab in ipairs(navTabs) do
   local tx=(i-1)*tabW
   local active=(View==tab.v) or (View=="stops" and tab.v=="routes")
+  if Awp then active=(tab.v=="awp") end
   local isBack=(View=="stops" and tab.v=="routes")
   if active then
     setNextFillColor(Lp,TAr,TAg,TAb,1) setNextStrokeColor(Lp,Ar,Ag,Ab,0.8) setNextStrokeWidth(Lp,1)
@@ -147,6 +150,7 @@ for i,tab in ipairs(navTabs) do
   local hv=(cx>=tx and cx<tx+tabW and cy>=0 and cy<tabH)
   if hv and pr and (not active or isBack) then
     if tab.v=="wps" then setAct(json.encode({"nav_personal"}))
+    elseif tab.v=="awp" then setAct(json.encode({"nav_org","AWP PADS"}))
     else setAct(json.encode({"nav",tab.v})) end
   end
 end
@@ -190,10 +194,14 @@ end
 
 if View=="wps" then
   setNextFillColor(Lx,Hdr,Hdg,Hdb,1) setNextTextAlign(Lx,AlignH_Left,AlignV_Middle)
-  addText(Lx,fH," WAYPOINTS ["..Total.."]  "..(Ctx or "Personal"),8,CON_Y+C/2)
+  addText(Lx,fH,Awp and " AWP PADS ["..Total.."]" or " WAYPOINTS ["..Total.."]  "..(Ctx or "Personal"),8,CON_Y+C/2)
   if SelName~="" and d.sel_c and d.sel_c~="" then
     setNextFillColor(Lt,DMr,DMg,DMb,0.85) setNextTextAlign(Lt,AlignH_Right,AlignV_Middle)
     addText(Lt,fS,d.sel_c.."  ",lW,CON_Y+C/2)
+  end
+  if Awp and Total==0 then
+    setNextFillColor(Lt,DMr,DMg,DMb,1) setNextTextAlign(Lt,AlignH_Center,AlignV_Middle)
+    addText(Lt,fS,"No pads yet - tap SYNC on a ship in AWP mode",SW/2,listY+C)
   end
   ScrollBtns()
   for i,wp in ipairs(Items) do
@@ -210,7 +218,9 @@ if View=="wps" then
     if sel then setNextFillColor(Ls,Nr,Ng,Nb,1) end
     setNextTextAlign(Ln,AlignH_Left,AlignV_Middle) addText(Ln,fT,wp.n,30,ry+C/2)
     local coord_mark=wp.hc and "●" or "—"
+    if Awp then coord_mark=wp.o and "locked: "..wp.o or "free" end
     setNextFillColor(Lt,wp.hc and DMr or NMr, wp.hc and DMg or NMg, wp.hc and DMb or NMb,0.6)
+    if wp.o then setNextFillColor(Lt,Str,Stg,Stb,1) end
     setNextTextAlign(Lt,AlignH_Right,AlignV_Middle) addText(Lt,fS,coord_mark,lW-2,ry+C/2)
     setNextStrokeColor(Ll,Lnr,Lng,Lnb,0.15) addLine(Ll,0,ry+C,SW,ry+C)
     if hv and pr then setAct(json.encode({"sel",wp.n})) end
@@ -300,7 +310,9 @@ if hasSel then
   local bH=actH-6 local bG=4 local bx=4
   if View=="wps" then
     local bW=math.floor((SW-8-bG*4)/5)
-    if Btn("ADD WP",    bx,abY+3,bW,bH,true) then setAct(json.encode({"cmd","add_wp"}))    end bx=bx+bW+bG
+    if Awp then
+      if Btn("UNLOCK",  bx,abY+3,bW,bH,d.sel_lk) then setAct(json.encode({"cmd","awp_unlock"})) end
+    elseif Btn("ADD WP",bx,abY+3,bW,bH,true) then setAct(json.encode({"cmd","add_wp"}))    end bx=bx+bW+bG
     if Btn("RENAME",    bx,abY+3,bW,bH,true) then setAct(json.encode({"cmd","rename"}))    end bx=bx+bW+bG
     if Btn("SET COORDS",bx,abY+3,bW,bH,true) then setAct(json.encode({"cmd","set_coords"}))end bx=bx+bW+bG
     if Btn("PRINT",     bx,abY+3,bW,bH,true) then setAct(json.encode({"cmd","print"}))     end bx=bx+bW+bG
@@ -342,7 +354,7 @@ elseif Status~="" then
   addText(Lt,fT,Status,8,FOOT_Y+16)
 else
   setNextFillColor(Lt,DMr,DMg,DMb,1) setNextTextAlign(Lt,AlignH_Left,AlignV_Middle)
-  addText(Lt,fS,"NAV BASE v2.3.6  |  chat: nhelp",8,FOOT_Y+16)
+  addText(Lt,fS,"NAV BASE v2.4.0  |  chat: nhelp",8,FOOT_Y+16)
 end
 setOutput(json.encode({a=_S.action}))
 requestAnimationFrame(2)
@@ -985,7 +997,7 @@ do
   system.print("[BASE] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.6"
+local VERSION="v2.4.0"
 BaseChannel = "NavBase" --export: Channel ships use to reach this base
 
 WaypointList = {}
@@ -1014,8 +1026,103 @@ pending_ack  = false
 LastScreenOut= ""
 
 
+-- ── AWP pads ─────────────────────────────────────────────────
+-- Points of small work ships (AWP mode on the ship's screen version). Kept as
+-- OrgData[AWP] so the buttons and chat commands work on them like on an org's
+-- places, but AWP is not in OrgNames: a normal sync never sends them to a ship.
+-- They travel on their own channel. A ship sends
+--   AwpReq {s=ship id, p=player, k=changes, near=metres, id=base list it knows}
+--   AwpSet {i=number, o=old name (nil = new), n,c,h,by, lk=1 locked by the sender,
+--           del=1 delete, f=1 force the unlock}   (once per change)
+-- and the base answers AwpCount, AwpPt (each point), AwpDone, or AwpNo / AwpNew.
+AWP="AWP PADS"
+AwpSess={}; AwpOut={}
+function AwpChannel() return BaseChannel.."_AWP" end
+function AwpList() return OrgData[AWP].wps end
+function AwpName(by) return by and (by:gsub("#%w+$","")) or nil end
+function AwpSort()   -- by name, with Pad-2 before Pad-10
+  local function k(s) return (s:lower():gsub("%d+",function(d) return ("0"):rep(9-#d)..d end)) end
+  table.sort(AwpList(),function(a,b) return k(a.n)<k(b.n) end)
+end
+function AwpTaken(name,except)
+  for _,e in ipairs(AwpList()) do if e~=except and e.n:lower()==name:lower() then return true end end
+  return false
+end
+-- One change from ship s. A point locked by another ship is left as it is.
+function AwpApply(d,s,near)
+  local L=AwpList()
+  local function id(x) return x:match("#(%w+)$") or x end   -- construct id: survives renaming the ship
+  local function other(e) return e.by and id(e.by)~=id(s) and not d.f end
+  local e,at
+  for i,w in ipairs(L) do if d.o and w.n:lower()==d.o:lower() then e,at=w,i end end
+  if not e then for i,w in ipairs(L) do if w.c==d.c then e,at=w,i end end end
+  if d.del then
+    if e and not other(e) then table.remove(L,at) end
+    return
+  end
+  if d.o then
+    if not e or other(e) then return end      -- deleted here, or not this ship's to change
+    if not AwpTaken(d.n,e) then e.n=d.n end
+    e.by=d.lk and s or nil
+    return
+  end
+  local p=ParsePos(d.c)
+  if not e and p then                         -- same pad, saved by two ships
+    for _,w in ipairs(L) do
+      local q=ParsePos(w.c)
+      if q and q.w==p.w and q.b==0 and p.b==0 and math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2)<=near then e=w end
+    end
+  end
+  if e then
+    if d.lk and not other(e) then e.by=s end
+    return
+  end
+  local n=d.n
+  if AwpTaken(n) then n=AutoName(n:match("^(.-)%-%d+$") or n,L) end   -- every ship starts at Pad-1
+  table.insert(L,{n=n,c=d.c,h=tonumber(d.h),by=d.lk and s or d.by})
+end
+function AwpSend(tag,t) table.insert(AwpOut,"<"..tag..">"..json.encode(t):gsub('"',"@@@")); unit.setTimer("awp_tick",0.2) end
+function AwpReply(s)
+  AwpSort(); SaveData()
+  AwpSend("AwpCount",{to=s,k=#AwpList()})
+  for _,w in ipairs(AwpList()) do AwpSend("AwpPt",{n=w.n,c=w.c,h=w.h,by=w.by}) end
+  AwpSend("AwpDone",{to=s})
+end
+function AwpReceive(message)
+  if not emitter then return end
+  local tag,raw=message:match("^<(Awp%a+)>(.*)$")
+  if tag~="AwpReq" and tag~="AwpSet" then return end
+  local ok,m=pcall(json.decode,((raw or ""):gsub("@@@",'"')))
+  if not ok or type(m)~="table" or not m.s then return end
+  if tag=="AwpReq" then
+    if not ShipAllowed(m.s,m.p or "") then
+      system.print("[BASE] AWP sync denied: "..m.s); AwpSend("AwpNo",{to=m.s}) return
+    end
+    -- A ship that knows another list (or a wiped databank) must not lose its
+    -- points to this one: it is told to offer them all as new.
+    if m.id~=AwpId then AwpSend("AwpNew",{to=m.s,id=AwpId}) return end
+    AwpSess[m.s]={k=m.k or 0,got=0,seen={},near=tonumber(m.near) or 5}
+  end
+  local ss=AwpSess[m.s]; if not ss then return end
+  if tag=="AwpSet" and not ss.seen[m.i] then
+    ss.seen[m.i]=true; ss.got=ss.got+1
+    if m.c and (m.n or m.del) then AwpApply(m,m.s,ss.near) end
+  end
+  if ss.got>=ss.k then
+    AwpSess[m.s]=nil; AwpReply(m.s)
+    SetStatus("AWP sync: "..AwpName(m.s).."  ("..ss.k.." changes, "..#AwpList().." pads)")
+    if OrgContext==AWP and SelWP~="" and not AwpTaken(SelWP) then SelWP="" end
+    PushState()
+  end
+end
+function AwpTick()
+  if Sending then return end                  -- a normal sync is going out first
+  local msg=table.remove(AwpOut,1)
+  if msg then emitter.send(AwpChannel(),msg) else unit.stopTimer("awp_tick") end
+end
+
 function LoadData()
-  if not databank then WaypointList={};RouteList={};OrgNames={};OrgData={};return end
+  if not databank then WaypointList={};RouteList={};OrgNames={};OrgData={[AWP]={channel="",wps={},routes={}}};AwpId="none";return end
   local function jd(k) local v=databank.getStringValue(k); return (v and v~="") and json.decode(v) or nil end
   WaypointList = jd("waypoints")     or {}
   RouteList    = jd("routes")        or {}
@@ -1028,6 +1135,12 @@ function LoadData()
     local rts = jd("org_"..org.."_rts") or {}
     OrgData[org] = {channel=ch, wps=wps, routes=rts}
   end
+  OrgData[AWP] = {channel="",wps=jd("awp_wps") or {},routes={}}
+  AwpId = databank.getStringValue("awp_id") or ""
+  if AwpId=="" then   -- names this list, see AwpReceive
+    AwpId=string.format("%d-%d",math.floor(system.getUtcTime()),construct and construct.getId() or 0)
+    databank.setStringValue("awp_id",AwpId)
+  end
 end
 
 function SaveData()
@@ -1035,6 +1148,7 @@ function SaveData()
   databank.setStringValue("waypoints",     json.encode(WaypointList))
   databank.setStringValue("routes",        json.encode(RouteList))
   databank.setStringValue("org_names",     json.encode(OrgNames))
+  databank.setStringValue("awp_wps",       json.encode(AwpList()))
   databank.setStringValue("allowed_ships", json.encode(AllowedShips))
   for _,org in ipairs(OrgNames) do
     local od=OrgData[org]
@@ -1046,9 +1160,17 @@ function SaveData()
   end
 end
 
+function ShipAllowed(shipID,pname)   -- empty list = everyone
+  for _,s in ipairs(AllowedShips) do
+    local sl=s:lower()
+    if sl==shipID:lower() or (pname~="" and sl==pname:lower()) then return true end
+  end
+  return #AllowedShips==0
+end
+
 function UpdateChannels()
   if not receiver then return end
-  local chs={BaseChannel}
+  local chs={BaseChannel,AwpChannel()}
   for _,org in ipairs(OrgNames) do
     local od=OrgData[org]
     if od and od.channel~="" then table.insert(chs,od.channel) end
@@ -1262,14 +1384,14 @@ function PushState()
     local sc=math.max(0,math.min(ViewScroll,math.max(0,#all-PAGE)))
     local items={}
     for i=sc+1,math.min(sc+PAGE,#all) do
-      table.insert(items,{n=all[i].n,hc=(all[i].c~="")})
+      table.insert(items,{n=all[i].n,hc=(all[i].c~=""),o=OrgContext==AWP and AwpName(all[i].by) or nil})
     end
-    local sel_c=""
+    local sel_c,sel_lk="",false
     if SelWP~="" then
-      for _,wp in ipairs(all) do if wp.n:lower()==SelWP:lower() then sel_c=wp.c or ""; break end end
+      for _,wp in ipairs(all) do if wp.n:lower()==SelWP:lower() then sel_c=wp.c or ""; sel_lk=wp.by~=nil; break end end
     end
     inp={view="wps",items=items,total=#all,scroll=sc,
-         sel=SelWP,sel_c=sel_c,ctx=OrgContext,pending=PendingAction,
+         sel=SelWP,sel_c=sel_c,sel_lk=sel_lk,ctx=OrgContext,pending=PendingAction,
          status=StatusMsg,sending=Sending,ack=pending_ack}
 
   elseif ActiveView=="routes" then
@@ -1304,6 +1426,13 @@ function PushState()
 
   pending_ack=false
   local enc=json.encode(inp)
+  -- the screen takes 1024 characters: shorten lock owners before dropping rows
+  for _,k in ipairs({12,6,2}) do
+    if #enc<=1024 or OrgContext~=AWP then break end
+    for _,it in ipairs(inp.items or {}) do if it.o then it.o=it.o:sub(1,k) end end
+    enc=json.encode(inp)
+  end
+  while #enc>1024 and OrgContext==AWP and #(inp.items or {})>0 do table.remove(inp.items); enc=json.encode(inp) end
   if #enc>1024 then
     system.print("[BASE] input overflow "..#enc.."  truncating items")
     inp.items={}; enc=json.encode(inp)
@@ -1383,6 +1512,14 @@ elseif item.type=="org_hdr" then
   emitter.send(BaseChannel,item.msg)
 end
 SendIndex=SendIndex+1
+
+
+--[[@
+slot=-1
+event=onTimer(tag)
+args="awp_tick"
+]]
+AwpTick()
 
 
 --[[@
@@ -1475,6 +1612,7 @@ local cmd=act[1]
 -- Navigation
 if cmd=="nav" then
   local v=act[2]
+  if OrgContext==AWP then OrgContext=nil end
   if v=="routes" and ActiveView=="stops" then
     -- back from stops to routes list
     ActiveView="routes"; SelStop=0; ViewScroll=0
@@ -1488,7 +1626,7 @@ elseif cmd=="nav_personal" then
 
 elseif cmd=="nav_org" then
   OrgContext=act[2]; SelWP=""; SelRoute=""; SelStop=0; ViewScroll=0
-  if ActiveView=="orgs" then ActiveView="wps" end
+  if ActiveView=="orgs" or OrgContext==AWP then ActiveView="wps" end
 
 elseif cmd=="scroll" then
   local all = ActiveView=="wps" and GetActiveWPs()
@@ -1514,7 +1652,10 @@ elseif cmd=="sel" then
 -- Guided chat actions (buttons set pending, user types the data)
 elseif cmd=="cmd" then
   local c=act[2]
-  if c=="add_wp" then
+  if c=="awp_unlock" then
+    for _,w in ipairs(AwpList()) do if w.n==SelWP then w.by=nil end end
+    SaveData(); SetStatus("Unlocked: "..SelWP)
+  elseif c=="add_wp" then
     PendingAction="add_wp"; PendingTarget=""
     SetStatus("Type WP name in chat",30)
   elseif c=="rename" then
@@ -1594,6 +1735,7 @@ slot=*
 event=onReceived(channel,message)
 args=*,*
 ]]
+if channel==AwpChannel() then AwpReceive(message); return end
 -- Org channel responses (from org sync PBs during syncorgs pull)
 if channel~=BaseChannel then
   if message:find("<OrgName>",1,true) then
@@ -1723,17 +1865,9 @@ if message:find("<RequestSync>",1,true) then
   local raw=message:gsub("<RequestSync>","")
   local shipID=raw:match("^([^|]+)") or raw
   local pname=raw:match("|pname:(.+)$") or ""
-  if #AllowedShips>0 then
-    local ok=false
-    for _,s in ipairs(AllowedShips) do
-      local sl=s:lower()
-      if sl==shipID:lower() or (pname~="" and sl==pname:lower()) then ok=true; break end
-    end
-    if not ok then
-      local label=shipID..(pname~="" and " ("..pname..")" or "")
-      system.print("[BASE] Sync denied: "..label)
-      return
-    end
+  if not ShipAllowed(shipID,pname) then
+    system.print("[BASE] Sync denied: "..shipID..(pname~="" and " ("..pname..")" or ""))
+    return
   end
   PushOrgName=nil  -- reset context for new sync session
   StartSend(shipID..(pname~="" and " ("..pname..")" or ""))
@@ -1775,6 +1909,7 @@ if PendingAction~="" then
       local od=OrgData[OrgContext]
       if od then
         if ActiveView=="wps" then
+          if OrgContext==AWP and AwpTaken(t) and t:lower()~=pt:lower() then SetStatus("Name already used: "..t); PushState(); return end
           for _,wp in ipairs(od.wps) do if wp.n==pt then wp.n=t;SelWP=t;break end end
         else
           for _,r in ipairs(od.routes) do if r.n==pt then r.n=t;SelRoute=t;break end end
@@ -1829,7 +1964,7 @@ end
 
 if lo=="help" or lo=="nhelp" or lo=="navhelp" then
   system.print("══════════════════════════════════")
-  system.print("  NAV BASE v2.3.6  CHAT COMMANDS")
+  system.print("  NAV BASE v2.4.0  CHAT COMMANDS")
   system.print("══════════════════════════════════")
   system.print("add NAME ::pos{..}  add/update WP on active tab")
   system.print("del                 delete selected item")
@@ -1841,7 +1976,7 @@ if lo=="help" or lo=="nhelp" or lo=="navhelp" then
   system.print("delstop N           remove stop N")
   system.print("list                list waypoints on active tab")
   system.print("routes              list routes on active tab")
-  system.print("tab NAME            switch active tab")
+  system.print("tab NAME            switch active tab (tab awp = AWP pads)")
   system.print("listorgs            show cached orgs and counts")
   system.print("── Sync whitelist ────────────────")
   system.print("allow NAME          allow player name or ship ID")
@@ -1866,6 +2001,7 @@ local tabN=t:match("^[Tt][Aa][Bb]%s+(.+)")
 if tabN then
   tabN=Trim(tabN)
   if tabN:lower()=="personal" then OrgContext=nil; SelWP=""; SelRoute=""; SelStop=0
+  elseif tabN:lower()=="awp" or tabN:lower()==AWP:lower() then OrgContext=AWP; ActiveView="wps"; SelWP=""; SelRoute=""; SelStop=0; ViewScroll=0
   else
     for _,o in ipairs(OrgNames) do
       if o:lower()==tabN:lower() then OrgContext=o; SelWP=""; SelRoute=""; SelStop=0; break end
@@ -1894,7 +2030,8 @@ end
 local nrN=t:match("^[Nn][Ee][Ww][Rr][Oo][Uu][Tt][Ee]%s+(.+)")
 if nrN then
   nrN=Trim(nrN)
-  if OrgContext==nil then AddRoute(nrN)
+  if OrgContext==AWP then SetStatus("AWP pads have no routes")
+  elseif OrgContext==nil then AddRoute(nrN)
   else
     local od=OrgData[OrgContext]
     if od then table.insert(od.routes,{n=nrN,pts={}}); SaveData(); SetStatus("Route created: "..nrN) end
@@ -1911,7 +2048,8 @@ if rnN then
     else SetStatus("Select a WP or route first") end
   else
     local od=OrgData[OrgContext]
-    if od and SelWP~="" then
+    if OrgContext==AWP and AwpTaken(rnN) and rnN:lower()~=SelWP:lower() then SetStatus("Name already used: "..rnN)
+    elseif od and SelWP~="" then
       for _,wp in ipairs(od.wps) do if wp.n==SelWP then wp.n=rnN;SelWP=rnN;break end end
       SaveData(); SetStatus("Renamed to: "..rnN)
     elseif od and SelRoute~="" then
@@ -1926,7 +2064,10 @@ local spC=t:match("^[Ss][Ee][Tt][Pp][Oo][Ss]%s+(.*)")
 if spC then
   spC=Trim(spC)
   if not ParsePos(spC) then SetStatus("Bad coords"); PushState(); return end
-  if SelWP~="" then SetWPCoords(SelWP,spC)
+  if SelWP~="" and OrgContext then   -- was changing the Personal place of that name
+    for _,wp in ipairs(GetActiveWPs()) do if wp.n==SelWP then wp.c=spC end end
+    SaveData(); SetStatus("Coords updated")
+  elseif SelWP~="" then SetWPCoords(SelWP,spC)
   elseif SelRoute~="" and SelStop>0 then
     for _,r in ipairs(GetActiveRoutes()) do
       if r.n==SelRoute and r.pts[SelStop] then

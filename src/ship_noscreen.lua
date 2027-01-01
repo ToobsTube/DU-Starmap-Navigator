@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - NO SCREEN VERSION v2.3.6
+-- NAVIGATOR SHIP - NO SCREEN VERSION v2.4.0
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -1014,7 +1014,7 @@ do
   system.print("[NAV] "..(#dbg>0 and table.concat(dbg,"  ") or "no slots linked"))
 end
 
-local VERSION="v2.3.6"
+local VERSION="v2.4.0"
 CustomAtlas  ="atlas"  --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
 CalcSpeed   =0        --export: Time Calc max speed in space in km/h. 0 = auto-detect your ship's actual max speed. Set a value to plan at a slower cruise speed instead (e.g. to save fuel).
@@ -1059,6 +1059,7 @@ PushQueueIdx = 1
 PushSending  = false
 AutoFly      = false
 HudPX        = 13    -- runtime HUD X% (set from databank or HudX export)
+HudSide      = "auto" -- side the menu opens to: auto / left / right
 HudPY        = 15    -- runtime HUD Y% (set from databank or HudY export)
 
 -- Theme state
@@ -1089,6 +1090,8 @@ function LoadData()
   local hy=tonumber(databank.getStringValue("hud_y"))
   HudPX=(HudX~=13) and HudX or (hx or HudX)
   HudPY=(HudY~=15) and HudY or (hy or HudY)
+  local side=databank.getStringValue("hud_side")
+  HudSide=(side=="left" or side=="right") and side or "auto"
 end
 
 function SaveData()
@@ -1699,6 +1702,7 @@ function GetSubItems()
     table.insert(items,{type="clear_nav",label="Clear Navigation"})
     table.insert(items,{type="markers",  label="World Markers: "..(MarkOn and "ON" or "OFF")})
     table.insert(items,{type="sort",     label="Sort Lists: "..(SortNear and "NEAREST" or "BY NAME")})
+    table.insert(items,{type="hudside",  label="Menu Opens: "..HudSide:upper()})
     table.insert(items,{type="hdr",      label="BASE"})
     table.insert(items,{type="sync_base",label="Sync from Base"})
     table.insert(items,{type="push_base",label="Push to Base"})
@@ -1852,6 +1856,33 @@ function ExecuteAction(item, actionKey)
   end
 end
 
+-- Which side the list and action panels open to. Auto: toward the middle of the
+-- screen, judged by where the main panel (the one HudX places) sits. The keys and
+-- arrows follow it: the strafe key toward the panels goes in, the other goes back.
+function MenuOpensLeft()
+  if HudSide~="auto" then return HudSide=="left" end
+  local W=system.getScreenWidth(); local lw=math.floor(185*system.getScreenHeight()/1080)
+  return math.max(0,math.min(math.floor(W*(HudPX/100)),W-lw))+lw/2>W/2
+end
+
+function MenuKey(left)
+  if left==MenuOpensLeft() then ActivateMenuItem() return end
+  if ActionPanelOpen then
+    ActionPanelOpen=false; ActionIdx=1
+  elseif SECTIONS[SectionIdx]=="ORG" and ActiveOrg then
+    ActiveOrg=nil; ActiveContext="personal"; SubIdx=1
+  else
+    SubIdx=0
+  end
+  DrawHUD()
+end
+
+function SetHudSide(side)
+  HudSide=side
+  if databank then databank.setStringValue("hud_side",side) end
+  SetStatus("Menu opens: "..side)
+end
+
 function DrawHUD()
   if not HUD_VISIBLE then MenuHtml=""; PushHud() return end
   local W=system.getScreenWidth(); local H=system.getScreenHeight()
@@ -1861,6 +1892,10 @@ function DrawHUD()
   local aw=math.floor(180*sc)
   local gap=math.floor(5*sc)
   local px=math.floor(W*(HudPX/100)); local py=math.floor(H*(HudPY/100))
+  px=math.max(0,math.min(px,W-lw))   -- the main panel always stays on screen
+  local rx,ax=px+lw+gap,px+lw+gap+rw+gap
+  local toLeft=MenuOpensLeft()
+  if toLeft then rx=px-gap-rw; ax=rx-gap-aw end
   local fs=math.floor(13*sc); local fsS=math.floor(11*sc); local fsH=math.floor(12*sc)
   local rh=math.floor(30*sc)
 
@@ -1916,7 +1951,7 @@ function DrawHUD()
 </style>]],
     py,cBg,cBd,
     px,lw,
-    px+lw+gap,rw,
+    rx,rw,
     fsH,cA,cPH,cBd,
     fs,rh,cDv,
     cSl,cA,ls15,
@@ -1928,7 +1963,7 @@ function DrawHUD()
     cA,ls15,
     fsH,cA,cNB,cBd,
     fsS,cFt,cDv,
-    py,px+lw+gap+rw+gap,aw,cBg,cBd,
+    py,ax,aw,cBg,cBd,
     cSl)
 
   -- ── LEFT PANEL ───────────────────────────────────────────────
@@ -2070,7 +2105,12 @@ function DrawHUD()
     end
   end
 
-  MenuHtml=table.concat(h); PushHud()
+  MenuHtml=table.concat(h)
+  if toLeft then   -- arrows point the way the menu opens
+    MenuHtml=MenuHtml:gsub("&#62;","&#60;"):gsub("&#9658; Alt","&#9668; Alt")
+      :gsub("&#859([24]);",{["2"]="&#8594;",["4"]="&#8592;"})
+  end
+  PushHud()
 end
 
 function ActivateMenuItem()
@@ -2110,6 +2150,8 @@ function ActivateMenuItem()
   elseif item.type=="markers"    then SetMarkers(not MarkOn); SetStatus("Markers: "..(MarkOn and "ON" or "OFF"))
   elseif item.type=="sort"       then
     local at=SubIdx; SetSort(not SortNear); SubIdx=at   -- stay on this button
+  elseif item.type=="hudside"    then
+    SetHudSide(HudSide=="auto" and "left" or HudSide=="left" and "right" or "auto")
   elseif item.type=="org_entry"  then
     ListOrders={}
     ActiveOrg=item.n; ActiveContext=item.n; SubIdx=1
@@ -2195,7 +2237,7 @@ if NavWidget then
 end
 system.print("=== Navigator "..VERSION.." (No Screen) ===  "..ShipID)
 system.print("Target: "..(NavTarget and NavTarget.n or "none"))
-system.print("Alt+Q/C = scroll  |  Alt+D = select  |  Shift = toggle HUD  |  type: nhelp"..
+system.print("Alt+Q/C = scroll  |  Alt+"..(MenuOpensLeft() and "A" or "D").." = select  |  Shift = toggle HUD  |  type: nhelp"..
   (screen and "  |  Alt+0 = theme picker" or ""))
 
 
@@ -2412,7 +2454,7 @@ event=onActionStart(action)
 args="straferight"
 ]]
 if not L_ALT then return end
-ActivateMenuItem()
+MenuKey(false)
 
 
 --[[@
@@ -2421,14 +2463,7 @@ event=onActionStart(action)
 args="strafeleft"
 ]]
 if not L_ALT then return end
-if ActionPanelOpen then
-  ActionPanelOpen=false; ActionIdx=1
-elseif SECTIONS[SectionIdx]=="ORG" and ActiveOrg then
-  ActiveOrg=nil; ActiveContext="personal"; SubIdx=1
-else
-  SubIdx=0
-end
-DrawHUD()
+MenuKey(true)
 
 
 --[[@
@@ -2574,7 +2609,7 @@ local t=Trim(text); local lo=t:lower()
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════")
-  system.print("  NAVIGATOR v2.3.6  (No Screen)")
+  system.print("  NAVIGATOR v2.4.0  (No Screen)")
   system.print("═══════════════════════════════")
   system.print("add NAME              save a WP where your ship is now")
   system.print("add NAME ::pos{..}    save a WP at those coordinates")
@@ -2614,6 +2649,7 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("markers count N        how many (nearest first)")
   system.print("markers rate N         updates per second (5-60)")
   system.print("hudpos X Y              move HUD (e.g. hudpos 13 15)")
+  system.print("hudside auto/left/right side the menu opens to")
   system.print("── Theme ─────────────────────────────")
   system.print("theme              show all theme colors")
   system.print("theme accent #HEX  set element by hex")
@@ -2629,7 +2665,7 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("1. newroute Ore Run")
   system.print("2. addstop Ore Run > Home; Mine; ::pos{0,2,1.5,20.1,90}")
   system.print("3. nav Ore Run   (stops fly in the order added; next = advance)")
-  system.print("Alt+Up/Down = browse  |  Alt+Right = activate"..
+  system.print("Alt+Up/Down = browse  |  Alt+"..(MenuOpensLeft() and "Left" or "Right").." = activate"..
     (screen and "  |  Alt+0 = theme picker" or ""))
   return
 end
@@ -2947,6 +2983,12 @@ local hpX,hpY=t:match("^[Hh][Uu][Dd][Pp][Oo][Ss]%s+(%d+)%s+(%d+)%s*$")
 if hpX then
   HudPX=math.max(0,math.min(90,tonumber(hpX))); HudPY=math.max(0,math.min(90,tonumber(hpY)))
   SaveData(); SetStatus("HUD position: "..HudPX.."% "..HudPY.."%"); DrawHUD(); return
+end
+if lo:match("^%S+")=="hudside" then
+  local side=Trim(lo:sub(8))
+  if side=="auto" or side=="left" or side=="right" then SetHudSide(side)
+  else SetStatus("Menu opens: "..HudSide.."  (hudside auto / left / right)",8) end
+  DrawHUD(); return
 end
 if lo=="hudpos" then SetStatus("HUD position: "..HudPX.."% "..HudPY.."%"); return end
 

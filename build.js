@@ -14,7 +14,7 @@ const CONFIGS = {
     // Emitter/navdatabank to ANY of them, in any order. The script
     // auto-detects each by probing at startup (see slot=-1 onStart in
     // src/ship_screen.lua) instead of relying on a fixed slot->role mapping.
-    output: 'Navigator_Ship_Screen_v2.3.6.txt',
+    output: 'Navigator_Ship_Screen_v2.4.0.txt',
     slots: {
       '-1': 'unit',    '-2': 'construct', '-3': 'player',
       '-4': 'system',  '-5': 'library',
@@ -22,7 +22,7 @@ const CONFIGS = {
   },
   ship_noscreen: {
     // Same auto-detect approach as ship_screen — see comment there.
-    output: 'Navigator_Ship_NoScreen_v2.3.6.txt',
+    output: 'Navigator_Ship_NoScreen_v2.4.0.txt',
     slots: {
       '-1': 'unit',    '-2': 'construct', '-3': 'player',
       '-4': 'system',  '-5': 'library',
@@ -30,7 +30,7 @@ const CONFIGS = {
   },
   base: {
     // Same auto-detect approach as the ship PBs — see comment there.
-    output: 'Navigator_Base_v2.3.6.txt',
+    output: 'Navigator_Base_v2.4.0.txt',
     slots: {
       '-1': 'unit',    '-2': 'construct', '-3': 'player',
       '-4': 'system',  '-5': 'library',
@@ -38,7 +38,7 @@ const CONFIGS = {
   },
   orgbase_admin: {
     // Same auto-detect approach as the ship PBs — see comment there.
-    output: 'Navigator_OrgBase_Admin_v2.3.6.txt',
+    output: 'Navigator_OrgBase_Admin_v2.4.0.txt',
     slots: {
       '-1': 'unit',    '-2': 'construct', '-3': 'player',
       '-4': 'system',  '-5': 'library',
@@ -46,7 +46,7 @@ const CONFIGS = {
   },
   orgbase_sync: {
     // Same auto-detect approach as the other four PBs — see comment there.
-    output: 'Navigator_OrgBase_Sync_v2.3.6.txt',
+    output: 'Navigator_OrgBase_Sync_v2.4.0.txt',
     slots: {
       '-1': 'unit',    '-2': 'construct', '-3': 'player',
       '-4': 'system',  '-5': 'library',
@@ -132,6 +132,14 @@ function expandAnySlot(rawHandlers) {
   return out.map((h, i) => ({ ...h, key: String(i) }));
 }
 
+// Whole-line comments and blank lines only take up room on the board (the limit
+// is about 170 KB), so they stay in src/ and are left out of the pastes.
+// "--export" and "--[[" lines are kept.
+function stripComments(handlers) {
+  return handlers.map(h => ({ ...h, code: h.code.split('\n')
+    .filter(l => l.trim() !== '' && !/^\s*--(?!\[\[|\s*export)/.test(l)).join('\n') }));
+}
+
 function build(sourceName, config) {
   const srcPath = path.join('src', sourceName + '.lua');
   const outPath = path.join('dist', config.output);
@@ -147,7 +155,7 @@ function build(sourceName, config) {
     return;
   }
 
-  const rawHandlers = expandAnySlot(parseHandlers(lua));
+  const rawHandlers = expandAnySlot(stripComments(parseHandlers(lua)));
   const duHandlers  = rawHandlers.map(h => buildHandler(h, config.slots));
 
   const slots = {};
@@ -218,7 +226,7 @@ console.log('\n=== Package ===');
 const { execSync } = require('child_process');
 const os = require('os');
 
-const VERSION    = 'v2.3.6';
+const VERSION    = 'v2.4.0';
 const STAGE_DIR  = path.join(os.tmpdir(), 'nav_release');
 const ZIP_OUT    = path.resolve(`dist/Navigator_${VERSION}.zip`);
 
@@ -262,5 +270,5 @@ console.log(`  Created: ${ZIP_OUT}`);
 const SR_BUILD = path.join(__dirname, 'build-sr.js');
 if (fs.existsSync(SR_BUILD)) {
   console.log('\n=== ScriptRepo ===');
-  require(SR_BUILD)({ parseHandlers, buildHandler, makeSlotEntry, CONFIGS, VERSION, fs, path });
+  require(SR_BUILD)({ parseHandlers: lua => stripComments(parseHandlers(lua)), buildHandler, makeSlotEntry, CONFIGS, VERSION, fs, path });
 }

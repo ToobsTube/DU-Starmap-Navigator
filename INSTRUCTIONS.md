@@ -1,4 +1,4 @@
-# DU Starmap Navigator v2.3.6 — Setup & User Guide
+# DU Starmap Navigator v2.4.0 — Setup & User Guide
 
 ## Overview
 
@@ -80,6 +80,7 @@ Paste the loader over the old script and keep the same links. Waypoints, routes,
 
 - Updates arrive when you log in. If one has just come out, relog and restart the board.
 - Now and then an update needs a new loader. The release notes will say so. Click **COPY JSON** and paste it again.
+- **v2.4.0 needs new loaders** on the ship board with a screen, the personal base, and the org Sync board. With an old loader, syncing pads in [AWP mode](#awp-mode) doesn't finish. Everything else still works.
 
 ---
 
@@ -143,6 +144,11 @@ The order you link everything else in (Screen, Receiver, Emitter) doesn't matter
 | `HudY` | `15` | HUD top position as a percentage from the top screen edge. Same as above. |
 
 > You can also move the HUD while seated using the `hudpos X Y` chat command — changes take effect immediately without reimporting.
+
+#### Screen version only
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `AwpLockDist` | `5` | [AWP mode](#awp-mode): how close, in metres, the ship must be to a saved pad to count as parked on it. |
 
 ### Navigator_Base
 
@@ -315,6 +321,7 @@ Click **SETTINGS** in the footer. The panel shows the version, ship ID, base cha
 | WORLD MARKERS: ON/OFF | Shows or hides floating markers over your saved places as you look around. See [World Markers](#world-markers) |
 | SEARCH / CLEAR SEARCH | Prompts you in chat for a name to find on any tab. While a search is on, the button clears it. See [Finding a place](#finding-a-place) |
 | SORT: BY NAME / SORT: NEAREST | Shows how the lists are sorted. Click it to switch |
+| AWP MODE: ON/OFF | Swaps the whole screen for big pad buttons, made for a small work ship. See [AWP Mode](#awp-mode) |
 | HELP | Shows what the buttons do and the most-used chat commands, right on the screen |
 | BACK | Returns to the navigation panel |
 
@@ -367,6 +374,7 @@ Type these in Lua chat while the PB is running. Most editing actions can also be
 | `markers count N` | How many markers to show, nearest first (1-50, default 10) |
 | `markers rate N` | Marker updates per second (5-60, default 30). Lower it if your game slows down |
 | `markers test` | Print a marker check to Lua chat (diagnostic) |
+| `awpunlock NAME` | Free a pad that another ship has locked. See [AWP Mode](#awp-mode) |
 | `importarch` | Import all Arch HUD SavedLocations as personal WPs |
 | `importsaga` | Import all SAGA routes — single-stop as WPs, multi-stop as routes |
 | `navdbkeys` | Print all navdatabank key names to Lua chat (diagnostic) |
@@ -377,12 +385,55 @@ Type these in Lua chat while the PB is running. Most editing actions can also be
 
 ---
 
+## AWP Mode
+
+*Screen version.* An AWP is a small work ship for getting around a base and for quick trips. AWP mode swaps the normal screen for big buttons, one for each place the ship parks. Those places are called **pads**. Navigator doesn't fly the ship: tapping a pad sets it as your destination.
+
+Pads are kept apart from waypoints. A regular ship never gets them from a base or an org, and your waypoints don't show up among the pads.
+
+Turn it on with **SETTINGS → AWP MODE**, and off again the same way. Your choice is remembered, and your waypoints and routes are still there when you go back.
+
+### On the ship
+
+Tap a pad to set it as your destination. Tap the padlock on its right side to lock it to this ship, and again to unlock it.
+
+| Button | What it does |
+|--------|-------------|
+| SAVE HERE | Saves where the ship is now as a new pad, with an automatic name. Saving never moves a pad you already have |
+| LOCK NAME | Takes the place of SAVE HERE while you're parked within 5 m of a pad that isn't locked. Locks it to this ship |
+| YOUR PAD | Shown when you're parked on a pad this ship has locked. On another ship's pad you see that ship's name |
+| EDIT / DONE | Shows RENAME and DELETE on every pad. Delete asks you to confirm |
+| CLEAR | Clears your destination |
+| SYNC | Sends this ship's pad changes to the base and gets its pads. The number is how many changes haven't been sent yet |
+| < and > | More pages of pads |
+| SETTINGS | Opens the settings panel |
+| PADS: My base > | *(top left, only if the ship knows an org)* Switches between your own base's pads and each org's. Every list is separate |
+
+You can also type `add NAME`, or `add NAME ::pos{...}`, while AWP mode is on.
+
+**A lock** shows every ship whose pad it is. Only the ship that locked a pad can rename, delete, or unlock it. Other ships can still pick it as a destination. If that ship is gone, type `awpunlock NAME` on any AWP ship, or use **UNLOCK** at the base.
+
+### Sharing pads
+
+SYNC works in both directions, so new pads, locks, renames, and deletes reach your other AWP ships through the base. It uses a channel of its own, so there's nothing to set up beyond your normal `BaseChannel`, or one `firstsync CHANNEL` for an org.
+
+- **Personal base:** the **AWP PADS** tab lists the pads. If the base has an allow list, it counts for pads too.
+- **Org base:** the same tab is on the Admin PB. Changes from players on the member list go straight in, even while the Admin PB is off. Everyone else's wait in **PENDING**, marked `[AWP]`.
+- If two ships lock the same pad, the first one to sync keeps it.
+- If two ships use the same name for different places, the second one to sync gets a number added to its name.
+- If you reject a change in PENDING, it stays on the ship that sent it and is sent again at its next sync. For a new pad, deleting it on that ship stops that.
+
+> The base PBs need v2.4.0 too. An older base doesn't answer AWP ships.
+
+---
+
 ## Using the Base / Org Admin Screen
 
 The base and org admin screens share the same tab layout:
 
 - **WAYPOINTS tab** — lists all waypoints. Click one to select.
 - **ROUTES tab** — lists all routes. Click one to open its stops view.
+- **AWP PADS tab** — lists the pads of your AWP ships and who has each one locked. The buttons are UNLOCK, RENAME, SET COORDS, PRINT, and DELETE. To add a pad, type `add NAME ::pos{...}` while the tab is open. See [AWP Mode](#awp-mode).
 - **PENDING tab** *(Org Admin only)* — shows new or changed places sent by people who aren't on the member list, waiting for approval. See [Org Members and Pushes](#org-members-and-pushes).
 
 ### Action bar buttons
@@ -445,14 +496,18 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 - `hudpos X Y` — move the HUD immediately, e.g. `hudpos 10 20`
 - `hudpos` — print the current HUD position to Lua chat
 
+**Which way the menu opens:** with the main panel on the left half of the screen, the other panels open to its right. On the right half, they open to its left. To choose a side yourself, use **SETTINGS → Menu Opens**, or type `hudside left`, `hudside right`, or `hudside auto`. Your choice is remembered.
+
 ### Navigation Controls
 | Keys | Action |
 |------|--------|
-| Alt + Up / Down | Move between sections (left panel) or items (right panel) |
-| Alt + Right | Enter the right panel / activate selected item |
-| Alt + Left | Go back to the left panel |
+| Alt + Up / Down | Move between sections (main panel) or items (list) |
+| Alt + Right | Enter the list / activate selected item |
+| Alt + Left | Go back to the main panel |
 | Alt + 0 | Open / close the Theme Editor (requires an optional Screen Unit linked) |
 | Left Shift | Toggle HUD on/off |
+
+> **When the menu opens to the left, Alt + Left and Alt + Right swap.** Press toward the panels to go in, and away from them to go back. The arrows in the menu show which way. The rest of this guide gives the keys for a menu that opens to the right.
 
 ### Sections
 | Section | Contents |
@@ -460,13 +515,13 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | WP | Your personal waypoints. Each waypoint shows its `::pos{}` coords below it (dimmed). Select the waypoint name and press Alt+Right to navigate. |
 | ORG | Org waypoints and routes (after syncing). |
 | ROUTES | Your personal routes. Each route lists its stops as sub-items with distance from current position. Select a stop name and press Alt+Right to navigate directly to that stop. |
-| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions, World Markers on/off, and Sort Lists (by name or nearest first). |
+| SETTINGS | Mark WP, Next/Prev Stop, Clear Nav, Sync, Push actions, World Markers on/off, Sort Lists (by name or nearest first), and Menu Opens (auto, left, or right). |
 | ATLAS | All game bodies. Select one and press Alt+Right to navigate to it. |
 | TIME CALC | Travel time to all your waypoints from current position. |
 
 ### Finding a place
 - **Search:** type `search NAME` with part of a name. It looks through your waypoints, routes (by their stops' names too), org places, and the atlas. If the open list has no match, Navigator opens the first one that does, and the status line shows how many each has. The list title shows what you searched for. Type `search` on its own to show everything again.
-- **Nearest first:** type `sort near`, or use **SETTINGS → Sort Lists**. The closest places go to the top of every list, and routes count from their first stop. The order holds still while you're moving through a list, and updates when you go back to the left panel. `sort name` goes back to A-Z. Your choice is remembered.
+- **Nearest first:** type `sort near`, or use **SETTINGS → Sort Lists**. The closest places go to the top of every list, and routes count from their first stop. The order holds still while you're moving through a list, and updates when you go back to the main panel. `sort name` goes back to A-Z. Your choice is remembered.
 
 ### Chat Commands (no screen version)
 | Command | Description |
@@ -503,6 +558,7 @@ The HUD position is set by the `HudX` and `HudY` export parameters (percentage f
 | `sort near` / `sort name` | List the nearest places first, or go back to A-Z |
 | `hudpos X Y` | Move the HUD while seated (e.g. `hudpos 10 20`) |
 | `hudpos` | Show current HUD position |
+| `hudside auto` / `left` / `right` | Choose the side the menu opens to. Auto goes by where the menu is on your screen |
 | `status` | Show current nav target and distance |
 | `markers on` / `markers off` | Show or hide floating markers over saved waypoints and route starts |
 | `markers count N` | How many markers to show, nearest first (1-50, default 10) |

@@ -1,5 +1,5 @@
 -- ================================================================
--- NAVIGATOR SHIP - SCREEN VERSION v2.3.6
+-- NAVIGATOR SHIP - SCREEN VERSION v2.4.0
 -- Dual Universe Navigation System
 --
 -- SLOT CONNECTIONS: link to ANY slot, in any order — auto-detected at startup.
@@ -174,6 +174,7 @@ function MarkerRefresh()
     end
   end
   addSet(PersonalWPs,PersonalRoutes)
+  if AwpMode then addSet(AwpWPs) end
   for _,o in ipairs(OrgNames) do local od=OrgData[o]; if od then addSet(od.wps,od.routes) end end
   table.sort(all,function(a,b) return a.d<b.d end)
   MarkTotal=#all; MarkList={}
@@ -756,7 +757,7 @@ do
   if not screen then system.print("[NAV] WARNING: no Screen Unit detected — this is the screen version, link one") end
 end
 
-local VERSION="v2.3.6"
+local VERSION="v2.4.0"
 Atlas        =nil
 CustomAtlas ="atlas"   --export: Atlas file to load (default=atlas, set to custom filename in autoconf/custom/)
 BaseChannel ="NavBase" --export: Personal base channel
@@ -768,6 +769,7 @@ AccentR=0    --export: Screen accent color Red 0-255 (default 0)
 AccentG=200  --export: Screen accent color Green 0-255 (default 200)
 AccentB=255  --export: Screen accent color Blue 0-255 (default 255)
 ParkHeading=true --export: Save which way the ship faces with waypoints marked where you are, and send it to a flight script that can park facing that way (Helmsman). Untick to turn parking headings off.
+AwpLockDist=5 --export: AWP mode: metres from a saved point that count as being parked on it
 NavWidget=true --export: Show a "Navigator" widget in place of the board's default one. Untick to keep the default widget (shows your own PB name).
 
 -- Runtime state
@@ -1287,6 +1289,7 @@ function UpdateChannels()
   if not receiver then return end
   local chs={BaseChannel}
   if SyncingChannel~="" then table.insert(chs,SyncingChannel) end
+  if AwpMode then table.insert(chs,AwpChannel()) end
   receiver.setChannelList(chs)
 end
 
@@ -1369,7 +1372,7 @@ function DrawScreen()
   if not screen then return end
   if not Palette then Palette=DeriveTheme(ThemeSlots or DefaultShipTheme()) end
   local which=ShowThemePicker and "picker" or "screen"
-  local builder=ShowThemePicker and BuildPickerScript or BuildScreenScript
+  local builder=ShowThemePicker and BuildPickerScript or (AwpMode and not ShowSettings and not ShowHelp) and BuildAwpScreen or BuildScreenScript
   local ok,result=pcall(builder)
   if not ok then system.print("[NAV] "..which.." err: "..tostring(result)); return end
   local ok2,err=pcall(function() screen.setRenderScript(result) end)
@@ -1462,6 +1465,332 @@ function SearchLists(q)
   if not go then ListSearch=""; SetStatus("Nothing found: "..q) return end
   ActiveTab=go
   SetStatus("Found "..table.concat(found,", ").."  (search = show all)",10)
+end
+
+-- ── AWP mode ─────────────────────────────────────────────────
+-- For a small work ship: the screen becomes big buttons for its own list of
+-- points. They live in AwpWPs, apart from Personal and org places, so the normal
+-- SYNC and PUSH never touch them. In a point: by = ShipID of the ship that locked
+-- it, b = its name on the base (nil = not sent yet), d = changed since the last
+-- sync, f = force the unlock. AwpDel = deleted here, still to tell the base.
+AwpMode=false; AwpWPs={}; AwpEdit=false; AwpPage=0
+-- Your own base and every org have a separate list: AwpSrc = the org's channel, "" =
+-- your base. AwpWPs, AwpDel and AwpId always belong to the list being shown.
+AwpSrc=""
+AwpDel={}; AwpId=""; AwpQ={}; AwpIn=nil; AwpUntil=nil   -- AwpUntil: a sync is running, give up then
+
+function AwpKey(k) return AwpSrc=="" and "awp_"..k or "awp_"..k.."_"..AwpSrc end
+function AwpSources()
+  local out={{ch="",n="My base"}}
+  for _,o in ipairs(OrgNames) do
+    local ch=OrgData[o] and OrgData[o].channel or ""
+    if ch~="" then out[#out+1]={ch=ch,n=o} end
+  end
+  return out
+end
+function AwpNextList()
+  local l=AwpSources(); local at=1
+  for i,x in ipairs(l) do if x.ch==AwpSrc then at=i end end
+  local x=l[at%#l+1]
+  AwpSrc=x.ch; AwpPage=0; AwpEdit=false
+  if databank then databank.setStringValue("awp_src",AwpSrc) end
+  AwpLoadList(); UpdateChannels(); SetStatus("Pads: "..x.n)
+end
+function SaveAwp()
+  if not databank then return end
+  databank.setStringValue(AwpKey("wps"),json.encode(AwpWPs))
+  databank.setStringValue(AwpKey("del"),json.encode(AwpDel))
+  databank.setStringValue(AwpKey("id"),AwpId)
+  databank.setStringValue("awp_on",AwpMode and "1" or "0")
+end
+function LoadAwp()
+  if not databank then return end
+  AwpSrc=""
+  local src=databank.getStringValue("awp_src")
+  for _,x in ipairs(AwpSources()) do if x.ch==src then AwpSrc=src end end   -- unless that org is gone
+  AwpMode=(databank.getStringValue("awp_on")=="1")
+  AwpLoadList()
+end
+function AwpLoadList()
+  AwpWPs={}; AwpDel={}; AwpId=""
+  if not databank then return end
+  local function get(k)
+    local ok,l=pcall(json.decode,databank.getStringValue(k) or "")
+    return (ok and type(l)=="table") and l or {}
+  end
+  AwpWPs=get(AwpKey("wps")); AwpDel=get(AwpKey("del")); AwpId=databank.getStringValue(AwpKey("id")) or ""
+end
+function AwpFind(name)
+  for i,w in ipairs(AwpWPs) do if w.n:lower()==name:lower() then return w,i end end
+end
+-- 0 = free, 1 = this ship's, 2 = another ship's. Goes by the construct id at the
+-- end of ShipID, so renaming the ship keeps its locks.
+function AwpOwner(w)
+  if not w.by then return 0,"" end
+  local id=function(s) return s:match("#(%w+)$") or s end
+  return id(w.by)==id(ShipID) and 1 or 2,(w.by:gsub("#%w+$",""))
+end
+-- Nearest point within AwpLockDist metres of the ship
+function AwpNear()
+  local cp=GetCurrentPos(); local best,bd
+  for _,w in ipairs(cp and AwpWPs or {}) do
+    local d=CalcDist(cp,ParsePos(w.c))
+    if d and d<=AwpLockDist and (not bd or d<bd) then best,bd=w,d end
+  end
+  return best
+end
+-- Adds a point, never moves one. posStr nil = where the ship is now.
+function AwpAdd(name,posStr)
+  if AwpBusy() then return end
+  local h
+  if not posStr then
+    posStr=GetCurrentPosStr()
+    if not posStr then SetStatus("No position — core connected?") return end
+    local near=AwpNear()
+    if near then SetStatus("Not saved: you're already at "..near.n,8) return end
+    h=HdgCapture()
+  end
+  name=name or AutoName("Pad",AwpWPs)
+  if AwpFind(name) then SetStatus("Name already used: "..name) return end
+  table.insert(AwpWPs,{n=name,c=posStr,h=h})
+  AwpSort(); SaveAwp(); SetStatus("Saved: "..name)
+end
+function AwpSort()   -- by name, with Pad-2 before Pad-10
+  local function k(s) return (s:lower():gsub("%d+",function(d) return ("0"):rep(9-#d)..d end)) end
+  table.sort(AwpWPs,function(a,b) return k(a.n)<k(b.n) end)
+end
+function AwpLock(name)
+  local w=AwpFind(name); if not w then return end
+  local o,who=AwpOwner(w)
+  if o==2 then SetStatus(w.n.." is locked by "..who) return end
+  w.by=(o==0) and ShipID or nil; w.d=true
+  SaveAwp(); SetStatus((o==0 and "Locked to this ship: " or "Unlocked: ")..w.n)
+end
+function AwpGo(name)
+  local w=AwpFind(name); if not w then return end
+  NavTarget={t="wp",n=w.n,c=w.c,tab="awp"}
+  SaveData(); UpdateWaypoint(); SendAutopilot(w.n,w.c,w.h)
+  local o,who=AwpOwner(w)
+  SetStatus("Destination: "..w.n..(o==2 and "  (locked by "..who..")" or ""))
+end
+function AwpIsTarget(w) return NavTarget~=nil and NavTarget.tab=="awp" and NavTarget.c==w.c end
+-- For rename and delete: the point, unless another ship has it locked
+function AwpMine(name)
+  local w,i=AwpFind(name or ""); if not w then SetStatus("Point not found") return end
+  local o,who=AwpOwner(w)
+  if o==2 then SetStatus(w.n.." is locked by "..who) return end
+  return w,i
+end
+function AwpDelete(name)
+  local w,i=AwpMine(name); if not w then return end
+  local key="awp:"..w.n
+  if DelArmKey~=key or system.getArkTime()>=DelArmUntil then
+    DelArmKey=key; DelArmUntil=system.getArkTime()+5
+    SetStatus("Click CONFIRM to delete "..w.n,5) return
+  end
+  DelArmKey=""; DelArmUntil=0
+  if AwpIsTarget(w) then ClearWaypoint() end
+  if w.b then table.insert(AwpDel,{o=w.b,c=w.c}) end
+  table.remove(AwpWPs,i); SaveAwp(); SetStatus("Deleted: "..w.n)
+end
+function AwpRename(old,new)
+  if AwpBusy() then return end
+  local w=AwpMine(old); if not w then return end
+  local x=AwpFind(new)
+  if new=="" or (x and x~=w) then SetStatus("Name already used: "..new) return end
+  if AwpIsTarget(w) then NavTarget.n=new; SaveData() end
+  w.n=new; w.d=true; AwpSort(); SaveAwp(); SetStatus("Renamed to: "..new)
+end
+-- ── AWP sync ── one button: this ship's changes go out, the base answers with its
+-- whole list. Own channel, so regular ships never hear any of it. Item formats:
+-- see the AWP part of base.lua.
+function AwpChannel() return (AwpSrc=="" and BaseChannel or AwpSrc).."_AWP" end
+function AwpBusy()
+  if AwpUntil then SetStatus("Syncing — try again in a moment") end
+  return AwpUntil~=nil
+end
+function AwpSend(tag,t) emitter.send(AwpChannel(),"<"..tag..">"..json.encode(t):gsub('"',"@@@")) end
+function AwpChanges()
+  local q={}
+  for _,d in ipairs(AwpDel) do q[#q+1]={o=d.o,c=d.c,del=1} end
+  for _,w in ipairs(AwpWPs) do
+    if not w.b or w.d then
+      q[#q+1]={n=w.n,c=w.c,h=w.h,o=w.b,by=w.by,lk=AwpOwner(w)==1 and 1 or nil,f=w.f and 1 or nil}
+    end
+  end
+  return q
+end
+function AwpSync()
+  if not emitter or not receiver then SetStatus("Link an emitter and a receiver to sync") return end
+  if AwpBusy() then return end
+  AwpQ=AwpChanges(); AwpIn=nil
+  for i,q in ipairs(AwpQ) do q.s=ShipID; q.i=i end
+  AwpUntil=system.getArkTime()+#AwpQ*0.25+15
+  UpdateChannels()
+  AwpSend("AwpReq",{s=ShipID,p=GetPlayerName(),pid=GetPlayerID(),k=#AwpQ,near=AwpLockDist,id=AwpId})
+  AwpNext=1; unit.setTimer("awp_tick",0.25)
+  SetStatus("Syncing with the base...",20)
+end
+function AwpEnd(msg) AwpUntil=nil; AwpIn=nil; AwpQ={}; unit.stopTimer("awp_tick"); SetStatus(msg,8) end
+function AwpTick()
+  local q=AwpQ[AwpNext or 1]
+  if q and AwpUntil then AwpSend("AwpSet",q); AwpNext=AwpNext+1 else unit.stopTimer("awp_tick") end
+end
+-- An org admin still has to approve this ship's changes: keep them on top of the
+-- org's list. They are sent again with each sync until the org has them.
+function AwpKeepMine(list)
+  local function at(name,c)
+    for i,m in ipairs(list) do if name and m.n:lower()==name:lower() then return i end end
+    for i,m in ipairs(list) do if m.c==c then return i end end
+  end
+  for _,w in ipairs(AwpWPs) do
+    if not w.b or w.d then
+      local i=at(w.b,w.c)
+      if i and w.b then w.b=list[i].n; list[i]=w
+      elseif not i and not w.b then
+        if at(w.n) then w.n=AutoName(w.n:match("^(.-)%-%d+$") or w.n,list) end
+        list[#list+1]=w
+      end
+    end
+  end
+  for k=#AwpDel,1,-1 do
+    local i=at(AwpDel[k].o,AwpDel[k].c)
+    if i then table.remove(list,i) else table.remove(AwpDel,k) end
+  end
+end
+function AwpReceive(message)
+  local tag,raw=message:match("^<(Awp%a+)>(.*)$")
+  local ok,m=pcall(json.decode,((raw or ""):gsub("@@@",'"')))
+  if not tag or not ok or type(m)~="table" or not AwpUntil then return end
+  local mine=(m.to==ShipID)
+  if tag=="AwpCount" then AwpIn=mine and {want=m.k,pend=m.pend or 0} or nil
+  elseif tag=="AwpPt" and AwpIn then
+    AwpIn[#AwpIn+1]={n=m.n,c=m.c,h=tonumber(m.h),by=m.by,b=m.n}; AwpUntil=system.getArkTime()+15
+  elseif tag=="AwpDone" and mine then
+    if not AwpIn or #AwpIn~=AwpIn.want then AwpEnd("Sync was incomplete - try again") return end
+    local pend=AwpIn.pend
+    AwpIn.want=nil; AwpIn.pend=nil
+    if pend>0 then AwpKeepMine(AwpIn) else AwpDel={} end
+    AwpWPs=AwpIn; AwpSort(); SaveAwp()
+    if NavTarget and NavTarget.tab=="awp" then   -- the base may have renamed it
+      for _,w in ipairs(AwpWPs) do if w.c==NavTarget.c then NavTarget.n=w.n; SaveData() end end
+    end
+    AwpEnd("Synced: "..#AwpWPs.." points"..(pend>0 and "  -  "..pend.." of your changes wait for approval" or ""))
+  elseif tag=="AwpNew" and mine then   -- a base this ship hasn't synced with (or a new databank): offer it everything
+    AwpId=m.id; AwpDel={}
+    for _,w in ipairs(AwpWPs) do w.b=nil; w.d=nil end
+    SaveAwp(); AwpEnd(""); AwpSync()
+  elseif tag=="AwpNo" and mine then AwpEnd("Sync denied - this ship isn't on the base's allow list") end
+end
+function AwpClick(act,d)
+  if act~="awp_go" and act~="awp_page" and AwpBusy() then return end
+  if act=="awp_mode" then AwpMode=not AwpMode; AwpEdit=false; ShowSettings=false; SaveAwp(); UpdateChannels(); SetStatus("AWP mode: "..(AwpMode and "ON" or "OFF"))
+  elseif act=="awp_go" then AwpGo(d[2])
+  elseif act=="awp_lock" then AwpLock(d[2])
+  elseif act=="awp_save" then AwpAdd()
+  elseif act=="awp_sync" then AwpSync()
+  elseif act=="awp_list" then AwpNextList()
+  elseif act=="awp_edit" then AwpEdit=not AwpEdit; if PendingAction=="awp_rename" then PendingAction="" end
+  elseif act=="awp_del" then AwpDelete(d[2])
+  elseif act=="awp_page" then AwpPage=d[2]
+  elseif act=="awp_ren" and AwpMine(d[2]) then
+    PendingAction="awp_rename"; PendingTarget=d[2]; SetStatus("Type a new name for "..d[2].." in Lua chat",30)
+  end
+end
+
+function BuildAwpScreen()
+  local P,cp=Palette,GetCurrentPos()
+  local t={}
+  for _,w in ipairs(AwpWPs) do
+    local o,who=AwpOwner(w)
+    t[#t+1]=string.format("{n=%q,d=%q,o=%d,who=%q,sel=%s,arm=%s}",w.n,FormatDist(CalcDist(cp,ParsePos(w.c))),o,who,
+      tostring(AwpIsTarget(w)),tostring(DelArmKey=="awp:"..w.n and system.getArkTime()<DelArmUntil))
+  end
+  local srcs,src=AwpSources(),""
+  for _,x in ipairs(srcs) do if #srcs>1 and x.ch==AwpSrc then src=x.n end end
+  local near=AwpNear()
+  local no,nw=0,""; if near then no,nw=AwpOwner(near) end
+  local nv=NavTarget
+  local function c(k) return string.format("{%f,%f,%f}",P[k.."r"],P[k.."g"],P[k.."b"]) end
+  return string.format([[
+local json=require('dkjson')
+local PTS={%s} local Near,NearO,NearW=%q,%d,%q
+local Ship,List,Status,Nav,NavD=%q,%q,%q,%q,%q local Edit,Page,Chg=%s,%d,%d
+local AC,BG,TX,ST,TI,BN,BS,HF,HS,DF,DS,DT,DM,PH,FT=%s
+]],table.concat(t,","),near and near.n or "",no,nw,(ShipID:gsub("#%w+$","")),src,StatusMsg,
+    nv and (nv.n..(nv.held and " (saved)" or "")) or "",nv and FormatDist(CalcDist(cp,ParsePos(nv.c))) or "",
+    tostring(AwpEdit),AwpPage,AwpUntil and -1 or #AwpChanges(),table.concat({c"a",c"bg",c"tx",c"st",c"ti",c"bnf",c"bns",c"bhf",c"bhs",c"bdf",c"bds",c"bdt",c"dm",c"phd",c"ft"},","))..[[
+local W,H=getResolution() local cx,cy=getCursor() local pr=getCursorReleased() local Out=""
+local L0=createLayer() local L1=createLayer() local L2=createLayer() local L3=createLayer()
+local U=math.max(0.6,math.min(W/1024,H/613))
+local function F(s) return loadFont("Montserrat-Light",math.floor(s*U)) end
+local f1,f2,f3=F(28),F(20),F(15)
+local function fill(l,k,a) setNextFillColor(l,k[1],k[2],k[3],a or 1) end
+local function box(l,x,y,w,h,k,s,sw,r) fill(l,k) setNextStrokeColor(l,s[1],s[2],s[3],1) setNextStrokeWidth(l,sw or 1) addBoxRounded(l,x,y,w,h,r or 6) end
+local function fit(f,t,w)
+  if getTextBounds(f,t)<=w then return t end
+  while #t>1 and getTextBounds(f,t.."..")>w do t=t:sub(1,-2) end
+  return t..".."
+end
+local function text(f,t,x,y,k,al,w) if w then t=fit(f,t,w) end fill(L3,k) setNextTextAlign(L3,al or AlignH_Center,AlignV_Middle) addText(L3,f,t,x,y) end
+local function over(x,y,w,h) return cx>=x and cx<x+w and cy>=y and cy<y+h end
+local function btn(t,x,y,w,h,act,f,on)
+  local hv=act and over(x,y,w,h)
+  box(L2,x,y,w,h,not act and DF or hv and HF or BN,not act and DS or on and AC or hv and HS or BS,on and 3 or 1)
+  text(f or f2,t,x+w/2,y+h/2,act and TX or DT,nil,w-8)
+  if hv and pr then Out=json.encode(act) end
+end
+local function padlock(x,y,s,closed,k)   -- x,y = middle, s = size
+  fill(L3,k) addBoxRounded(L3,x-s/2,y,s,s*0.7,2)
+  local a,t=s*0.3,y-s*0.5 if not closed then t=t-s*0.15 end
+  for _,l in ipairs({{x-a,y,x-a,t},{x-a,t,x+a,t},{x+a,t,x+a,closed and y or t+s*0.3}}) do
+    setNextStrokeColor(L3,k[1],k[2],k[3],1) setNextStrokeWidth(L3,math.max(2,s*0.13)) addLine(L3,l[1],l[2],l[3],l[4])
+  end
+end
+fill(L0,BG) addBox(L0,0,0,W,H)
+local hh,fh,sh,g=50*U,54*U,28*U,8*U
+fill(L1,PH) addBox(L1,0,0,W,hh) fill(L1,FT) addBox(L1,0,H-fh-sh,W,fh+sh)
+if List~="" then btn("PADS: "..List.."  >",g,5*U,W*0.4,hh-10*U,{"awp_list"},f3)
+else text(f2,Ship,g*1.5,hh/2,AC,AlignH_Left,W*0.42) end
+if Nav~="" then text(f2,Nav.."   "..NavD,W-g*1.5,hh/2,TX,AlignH_Right,W*0.5)
+else text(f2,"No destination",W-g*1.5,hh/2,TI,AlignH_Right) end
+local cols=math.max(1,math.floor(W/(300*U))) local rows=math.max(1,math.floor((H-hh-fh-sh-g)/(112*U)))
+local per=cols*rows local pages=math.max(1,math.ceil(#PTS/per)) local pg=math.max(0,math.min(Page,pages-1))
+local cw,ch=(W-g*(cols+1))/cols,(H-hh-fh-sh-g*(rows+1))/rows
+if #PTS==0 then text(f1,"No points saved yet",W/2,H/2-20*U,TX) text(f2,"Park somewhere and tap SAVE HERE",W/2,H/2+20*U,TI) end
+for i=1,per do
+  local p=PTS[pg*per+i] if not p then break end
+  local x=g+((i-1)%cols)*(cw+g) local y=hh+g+math.floor((i-1)/cols)*(ch+g)
+  local lw=62*U local inL=over(x+cw-lw,y,lw,ch) local hv=not Edit and over(x,y,cw,ch)
+  box(L1,x,y,cw,ch,hv and not inL and HF or BN,p.sel and AC or hv and HS or BS,p.sel and 3 or 1,8)
+  local tw=cw-(Edit and g*3 or lw+g*2)
+  text(getTextBounds(f1,p.n)<=tw and f1 or f2,p.n,x+g*1.5,y+ch*(Edit and 0.27 or 0.36),TX,AlignH_Left,tw)
+  if Edit then
+    local bw,bh,by=(cw-g*3)/2,ch*0.38,y+ch*0.54 local ok=p.o~=2
+    btn("RENAME",x+g,by,bw,bh,ok and {"awp_ren",p.n},f3)
+    btn(p.arm and "CONFIRM" or "DELETE",x+g*2+bw,by,bw,bh,ok and {"awp_del",p.n},f3,p.arm)
+  else
+    text(f3,p.d..(p.o==1 and "   YOURS" or p.o==2 and "   "..p.who or ""),x+g*1.5,y+ch*0.72,p.o==0 and TI or TX,AlignH_Left,tw)
+    fill(L2,inL and HF or DF) addBoxRounded(L2,x+cw-lw+2,y+3,lw-5,ch-6,6)
+    padlock(x+cw-lw/2,y+ch*0.48,24*U,p.o>0,p.o==1 and AC or p.o==2 and ST or DM)
+    if hv and pr then Out=json.encode({inL and "awp_lock" or "awp_go",p.n}) end
+  end
+end
+if Status~="" then text(f3,Status,W/2,H-fh-sh/2,ST,nil,W-20)
+else text(f3,Edit and "Rename or delete, then tap DONE" or "Tap a point to set your destination, tap its lock to claim it",W/2,H-fh-sh/2,TI,nil,W-20) end
+local by,bh=H-fh+4*U,fh-10*U local u=(W-g*8)/100 local x=g
+local function foot(t,n,act,on) btn(t,x,by,n*u,bh,act,f3,on) x=x+n*u+g end
+if Near=="" then foot("SAVE HERE",28,{"awp_save"})
+elseif NearO==0 then foot("LOCK "..Near,28,{"awp_lock",Near},true)
+else foot(NearO==1 and "YOUR PAD: "..Near or Near.." - "..NearW,28,false) end
+foot(Edit and "DONE" or "EDIT",10,#PTS>0 and {"awp_edit"} or Edit and {"awp_edit"},Edit)
+foot("CLEAR",11,Nav~="" and {"clear_nav"})
+foot(Chg>0 and "SYNC ("..Chg..")" or "SYNC",14,Chg>=0 and {"awp_sync"})
+foot("<",7,pg>0 and {"awp_page",pg-1}) 
+foot((pg+1).."/"..pages.." >",13,pg<pages-1 and {"awp_page",pg+1})
+foot("SETTINGS",17,{"settings_open"})
+setOutput(Out) requestAnimationFrame(2)
+]]
 end
 
 function BuildScreenScript()
@@ -1595,7 +1924,7 @@ local ShowFirstSync=%s
 local AutoFly=%s
 local ShowSettings=%s
 local ShowHelp=%s
-local MarkOn=%s local SortNear=%s local Searching=%s
+local AwpMode=%s local MarkOn=%s local SortNear=%s local Searching=%s
 local PickStops=%s
 local DelArmed=%s
 local VER=%q local BaseCh=%q local ShipId=%q
@@ -1619,7 +1948,7 @@ local VER=%q local BaseCh=%q local ShipId=%q
     nName,nDist,nTime,nCoord,nType,nStop,nTotal,
     StatusMsg,ActiveTab,atlasTabIdx,listTag,wpLit,rtLit,ptLit,tnLit,atLit,
     orgChLit,tostring(ShowFirstSync),tostring(AutoFly),
-    tostring(ShowSettings),tostring(ShowHelp),tostring(MarkOn or false),tostring(SortNear or false),tostring(ListSearch~=""),tostring(PickStops and SelRoute~=""),tostring(DelArmed()),VERSION,BaseChannel or "",ShipID or "")
+    tostring(ShowSettings),tostring(ShowHelp),tostring(AwpMode),tostring(MarkOn or false),tostring(SortNear or false),tostring(ListSearch~=""),tostring(PickStops and SelRoute~=""),tostring(DelArmed()),VERSION,BaseChannel or "",ShipID or "")
 
   S[2]=[[
 local Lbg=createLayer() local Lp=createLayer() local Ll=createLayer()
@@ -1705,7 +2034,7 @@ if nName~="" then
   setNextTextAlign(Lh,AlignH_Right,AlignV_Middle)  addText(Lh,fH,nDist,SW-8,C/2)
 else
   setNextFillColor(Lt,DMr,DMg,DMb,1) setNextTextAlign(Lt,AlignH_Center,AlignV_Middle)
-  addText(Lt,fT,"No navigation target  —  select an item then click Navigate",SW/2,C/2)
+  addText(Lt,fT,"No target  —  select an item then click Navigate",SW/2,C/2)
 end
 addLine(Ll,0,C,SW,C)
 ]]
@@ -1964,7 +2293,7 @@ SR("SHIP ID",ShipId~="" and ShipId or "---")
 SR("BASE CHANNEL",BaseCh~="" and BaseCh or "---")
 SR("ORG CHANNEL",isOrgTab and (orgCh~="" and orgCh or "not set - use First Org Sync") or "select an org tab")
 local bX=nvX+5 local bW=nvW-10 local bH=26 local bG=4
-local by=SH-32-(bH+bG)*9-4
+local by=SH-32-(bH+bG)*10-4
 if Btn("SYNC FROM BASE",bX,by,bW,bH,true)     then Out=json.encode({"sync","base"}) end by=by+bH+bG
 if Btn("PUSH TO BASE",bX,by,bW,bH,true)       then Out=json.encode({"push","base"}) end by=by+bH+bG
 if Btn("SYNC FROM ORG",bX,by,bW,bH,isOrgTab)  then Out=json.encode({"sync","org"})  end by=by+bH+bG
@@ -1972,6 +2301,7 @@ if Btn("PUSH TO ORG",bX,by,bW,bH,isOrgTab)    then Out=json.encode({"push","org"
 if Btn("FIRST ORG SYNC",bX,by,bW,bH,true)     then Out=json.encode({"firstsync_hint"}) end by=by+bH+bG
 if Btn("THEME",bX,by,bW,bH,true)              then Out=json.encode({"open_theme"}) end by=by+bH+bG
 if Btn(MarkOn and "WORLD MARKERS: ON" or "WORLD MARKERS: OFF",bX,by,bW,bH,true) then Out=json.encode({MarkOn and "markers_off" or "markers_on"}) end by=by+bH+bG
+if Btn(AwpMode and "AWP MODE: ON" or "AWP MODE: OFF",bX,by,bW,bH,true) then Out=json.encode({"awp_mode"}) end by=by+bH+bG
 local hB=(bW-bG)/2
 if Btn(Searching and "CLEAR SEARCH" or "SEARCH",bX,by,hB,bH,true) then Out=json.encode({Searching and "search_clear" or "search_ask"}) end
 if Btn(SortNear and "SORT: NEAREST" or "SORT: BY NAME",bX+hB+bG,by,hB,bH,true) then Out=json.encode({SortNear and "sort_name" or "sort_near"}) end by=by+bH+bG
@@ -2425,6 +2755,7 @@ else
   else system.print("[NAV] WARNING: No atlas loaded — planet distances unavailable") end
 end
 LoadData()
+LoadAwp()
 ThemeSlots=LoadTheme()
 Palette=DeriveTheme(ThemeSlots)
 CurrentPos=GetCurrentPos()
@@ -2497,6 +2828,7 @@ if AutoFly and NavTarget and not NavTarget.held and NavTarget.t=="route" and Cur
   end
 end
 if StatusMsg~="" and system.getArkTime()>StatusExpiry then StatusMsg="" end
+if AwpUntil and system.getArkTime()>AwpUntil then AwpEnd("No answer from the base - in range, on, and running the AWP version?") end
 SyncMapWaypoint()
 DrawScreen()
 
@@ -2507,6 +2839,14 @@ event=onTimer(tag)
 args="mark_tick"
 ]]
 MarkerTick()
+
+
+--[[@
+slot=-1
+event=onTimer(tag)
+args="awp_tick"
+]]
+AwpTick()
 
 
 --[[@
@@ -2527,7 +2867,8 @@ local act=d[1]
 if raw==LastScreenOut then return end
 LastScreenOut=raw
 ListTouched=system.getArkTime()
-if     act=="scrollwp"  then ScrollWP=math.max(0,ScrollWP+(d[2] or 1))
+if     act:sub(1,4)=="awp_" then AwpClick(act,d)
+elseif act=="scrollwp"  then ScrollWP=math.max(0,ScrollWP+(d[2] or 1))
 elseif act=="scrollrt"  then ScrollRT=math.max(0,ScrollRT+(d[2] or 1))
 elseif act=="scrollwp_to" then ScrollWP=math.max(0,math.floor(d[2] or 0))
 elseif act=="scrollrt_to" then ScrollRT=math.max(0,math.floor(d[2] or 0))
@@ -2729,6 +3070,7 @@ slot=*
 event=onReceived(channel,message)
 args=*,*
 ]]
+if channel==AwpChannel() then AwpReceive(message); DrawScreen(); return end
 local isOrg=(SyncingChannel~="" and channel==SyncingChannel)
 
 if message:find("<OrgName>",1,true) then
@@ -2881,6 +3223,7 @@ if PendingAction~="" then
         end
       end
     end
+  elseif pa=="awp_rename" then AwpRename(pt,t)
   elseif pa=="search" then SearchLists(Trim(t:gsub("^[Ss][Ee][Aa][Rr][Cc][Hh]%s+","")))
   elseif pa=="newroute" then TabAddRoute(t,ActiveTab)
   elseif pa=="addstop" then
@@ -2891,7 +3234,7 @@ end
 
 if lo=="nhelp" or lo=="navhelp" then
   system.print("═══════════════════════════════════════")
-  system.print("  NAVIGATOR v2.3.6  CHAT COMMANDS  (nhelp)")
+  system.print("  NAVIGATOR v2.4.0  CHAT COMMANDS  (nhelp)")
   system.print("═══════════════════════════════════════")
   system.print("── Waypoints ─────────────────────────")
   system.print("add NAME           save current pos as WP")
@@ -2928,6 +3271,9 @@ if lo=="nhelp" or lo=="navhelp" then
   system.print("firstsync CHANNEL  first-time org sync, e.g: firstsync NavOrg")
   system.print("push               push personal to base")
   system.print("orgpush            push org data to org base (current tab)")
+  system.print("── AWP mode (SETTINGS > AWP MODE) ────")
+  system.print("add NAME [::pos{..}] saves an AWP point while AWP mode is on")
+  system.print("awpunlock NAME     free a point locked by another ship")
   system.print("── Import ────────────────────────────")
   system.print("importarch         import Arch SavedLocations as WPs from navdatabank")
   system.print("importsaga         import all SAGA routes from navdatabank")
@@ -2973,6 +3319,10 @@ local addN,addC=t:match("^[Aa][Dd][Dd]%s+(.-)%s*(::pos%b{})")
 if not addN then addN=t:match("^[Aa][Dd][Dd]%s+(.+)") end  -- no coords = use current pos
 if addN then
   addN=Trim(addN)
+  if AwpMode then
+    if addC and not ParsePos(addC) then SetStatus("Bad coords. Use ::pos{0,0,x,y,z}") else AwpAdd(addN,addC) end
+    DrawScreen(); return
+  end
   if addC and addC~="" then
     if ParsePos(addC) then TabAddWP(addN,addC,ActiveTab)
     else SetStatus("Bad coords. Use ::pos{0,0,x,y,z}") end
@@ -2981,6 +3331,15 @@ if addN then
     if p then TabAddWP(addN,p,ActiveTab,true,HdgCapture()) else SetStatus("No position — core connected?") end
   end
   DrawScreen(); return
+end
+
+-- awpunlock NAME: frees a point locked by a ship that's gone or was redeployed
+local auN=t:match("^[Aa][Ww][Pp][Uu][Nn][Ll][Oo][Cc][Kk]%s+(.+)")
+if auN then
+  local w=AwpFind(auN)
+  if AwpBusy() then DrawScreen(); return end
+  if w then w.by=nil; w.d=true; w.f=true; SaveAwp() end
+  SetStatus(w and "Unlocked: "..w.n or "Point not found: "..auN); DrawScreen(); return
 end
 
 -- newroute NAME

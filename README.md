@@ -1,8 +1,17 @@
-# DU Starmap Navigator v2.3.6
+# DU Starmap Navigator v2.4.0
 
 A waypoint and route navigation system for **Dual Universe** built on Programming Boards. Save locations, build multi-stop routes, share waypoints with your org, and calculate realistic travel times — all from a screen UI or an AR HUD.
 
 ---
+
+## What's new in v2.4.0
+
+- **AWP mode (screen version)** — for a small work ship that hops around your base. Turn it on in SETTINGS and the screen becomes big buttons, one for each pad you save. Tap a pad to set it as your destination, and tap its padlock to lock it to that ship.
+- **Pads sync on their own** — one SYNC button shares pads between your AWP ships through your personal base or an org base. Regular ships never get them, and the base and Org Admin boards have a new **AWP PADS** tab. Pad changes from org members go straight in, and everyone else's wait in PENDING.
+- **The menu opens toward the middle (no screen)** — when the heads-up menu is on the right half of your screen, its panels now open to the left, and the Alt + Left / Right keys and arrows swap to match. Choose a side yourself with SETTINGS → Menu Opens or `hudside left`, `right`, or `auto`.
+- **Fixes on the base boards** — `setpos` on a personal base's org tab changed the Personal waypoint instead. Long PENDING lists on the Org Admin board could go blank.
+
+Upgrading from v2.3.6: re-import your ship PBs. To share pads, re-import your base PBs too, and do **both org base PBs together**. Older ships still sync with the new bases as before. Links and saved waypoints, routes, and themes are kept. On ScriptRepo, click **COPY JSON** and paste it again on the Screen ship, personal base, and org Sync boards, or pads won't sync.
 
 ## What's new in v2.3.6
 
@@ -82,6 +91,7 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 - **Search & Sort** — Find a place by name across your waypoints, routes, orgs, and the atlas, and list the nearest places first, on both ship versions.
 - **AR HUD (No Screen)** — Full keyboard-driven overlay that works without a screen unit. Shows navigation, waypoints, routes, and a travel time calculator.
 - **World Markers** — Optional view-only markers floating over your saved waypoints and route starts, on both ship versions.
+- **AWP Mode** — Big pad buttons for a small work ship, with pads locked to a ship and synced apart from your waypoints (screen version).
 - **Personal Base Sync** — Push and pull waypoints between your ship and your base over emitter/receiver.
 - **Org Sharing** — Org bases serve waypoints to any ship that syncs. Ships add org connections once with `firstsync` and refresh any time after that.
 - **Multi-Org Support** — One ship can be connected to any number of org bases, each with its own tab.
@@ -100,11 +110,11 @@ Upgrading from v2.2: re-import the PBs you use. Saved waypoints, routes, and the
 
 | File | Purpose |
 |------|---------|
-| Navigator_Ship_Screen_v2.3.6.txt | Ship PB — clickable screen UI |
-| Navigator_Ship_NoScreen_v2.3.6.txt | Ship PB — AR HUD, no screen required |
-| Navigator_Base_v2.3.6.txt | Personal base PB |
-| Navigator_OrgBase_Admin_v2.3.6.txt | Org base — admin and editing |
-| Navigator_OrgBase_Sync_v2.3.6.txt | Org base — serves waypoints to ships |
+| Navigator_Ship_Screen_v2.4.0.txt | Ship PB — clickable screen UI |
+| Navigator_Ship_NoScreen_v2.4.0.txt | Ship PB — AR HUD, no screen required |
+| Navigator_Base_v2.4.0.txt | Personal base PB |
+| Navigator_OrgBase_Admin_v2.4.0.txt | Org base — admin and editing |
+| Navigator_OrgBase_Sync_v2.4.0.txt | Org base — serves waypoints to ships |
 
 All files are in the `dist/` folder. Tools (backup/restore, databank inspector) are in `dist/tools/`.
 
@@ -123,7 +133,7 @@ A clickable, step-by-step guide to installing and using Navigator, shown on a sc
 
 ### Personal use (ship + base)
 
-1. Import `Navigator_Base_v2.3.6.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
+1. Import `Navigator_Base_v2.4.0.txt` into a PB at your base. Slots are **auto-detected** — link a Screen Unit, Databank, Receiver, and Emitter to any of the PB's slots, in any order.
 
 2. Import your chosen ship PB. Slots are **auto-detected** here too — link the required elements to any of the PB's slots, in any order:
 
