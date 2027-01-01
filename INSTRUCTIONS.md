@@ -688,6 +688,17 @@ importsaga
 
 Both commands are safe to run multiple times. Existing entries with matching names are updated rather than duplicated.
 
+### Moving to Helmsman
+
+Import **before** you clear the old script's databank. Clearing it erases the places saved there.
+
+1. Link the old script's databank to your Navigator board and turn Navigator on.
+2. Type `importarch` or `importsaga`, and check that your places are in Navigator's lists.
+3. Clear the old databank: take it into your inventory, then right-click → **Clear**. Put it back and link it to your seat and to Navigator.
+4. Install Helmsman.
+
+Clear only the old script's databank. Navigator's own databank holds the places you just imported.
+
 ### Note on switching between Arch and Saga
 
 The same databank works for both HUDs — no link changes needed when switching. The Navigator writes both `nav_arch_dest` and `nav_saga_dest` keys every time. Whichever HUD is running will pick up its own key and ignore the other.

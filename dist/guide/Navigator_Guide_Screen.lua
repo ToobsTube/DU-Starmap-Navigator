@@ -185,7 +185,7 @@ end
 --    done = the green box (left out when nil), draw = the page ──
 local function ShipTab() local steps={
   { s="What it does", t="What Navigator does", head="WHERE THIS ENDS",
-    done=isScr and "By step 6, Navigator will be running on your ship." or "By step 7, Navigator will be running on your ship.",
+    done=isScr and "By step 7, Navigator will be running on your ship." or "By step 8, Navigator will be running on your ship.",
     draw=function()
       local y=intro("Navigator remembers your places and puts the one you pick on your DU map.")+14
       y=rows({
@@ -237,6 +237,17 @@ local function ShipTab() local steps={
         {"2ND DATABANK","optional, link it last","R",3,C.warn}})
       note("The 2nd databank is the one your flight script uses. Put \"flight\" in its name so Navigator can tell the two apart.",434)
     end },
+  { s="From Arch or Saga?", t="Coming from Arch or Saga?", head="ONCE YOU'VE IMPORTED",
+    done="Your old places are in Navigator's own lists, on its own databank.",
+    draw=function()
+      local y=intro("Bring your places over BEFORE you clear the old script's databank. Clearing it erases them. New to both? Skip this step.")+4
+      y=numbered({"Link the old script's databank to Navigator's board.",
+        {"Turn Navigator on (next step), then type the one you need:","importarch    or    importsaga"},
+        "Check that your places are in Navigator's lists.",
+        "Switching to Helmsman? Now clear the old databank."},y)
+      y=note("To clear it: pick the databank up, then right-click it in your inventory and choose Clear. Put it back and link it to your seat and to Navigator.",y,C.text)+6
+      note("Clear only the old script's databank. Navigator's own one holds the places you just imported.",y,C.warn)
+    end },
   { s="Turn it on", t="Turn it on",
     done=isScr and "Navigator's lists on your screen. You're ready to fly!"
       or "Navigator's menu on your display. You're ready to fly!",
@@ -249,7 +260,8 @@ local function ShipTab() local steps={
       text("h2","NOT RIGHT?",X,326,C.warn)
       local y=note("A part is missing from the list: link it to the board, then turn the board off and on.",352,C.text)+4
       y=note("It says \"unrecognized\": that slot has the wrong kind of part.",y,C.text)+4
-      note(isScr and "More problems and fixes are on the HELP tab." or "No menu? Press Left Shift. It shows and hides the menu. Menu won't move? Sit in your seat, hold Alt, and check the keys from step 3.",y,C.text)
+      y=note(isScr and "More problems and fixes are on the HELP tab." or "No menu? Press Left Shift. It shows and hides the menu. Menu won't move? Sit in your seat, hold Alt, and check the keys from step 3.",y,C.text)+4
+      note("Coming from Arch or Saga? Type the import command from step "..(isScr and 6 or 7).." now.",y,C.warn)
     end },
 }
   if not isScr then table.insert(steps,3,{ s="Set up the keys", t="Set up the arrow keys",
@@ -632,11 +644,11 @@ local function CommandTab()
       {"sync","gets places from your base"},{"push","sends your places to your base"},
       {"firstsync CHANNEL","connects to an org for the first time"},{"orgsync","gets places for the open org tab"},
       {"orgpush","sends that tab's places to the org"},{"awpunlock NAME","AWP mode: frees another ship's pad"},
-      {"importarch","copies places from Arch HUD"},{"importsaga","copies routes from Saga"}}
+      {"importarch","copies Arch HUD places (see SHIP, step "..(isScr and 6 or 7)..")"},{"importsaga","copies Saga routes (see SHIP, step "..(isScr and 6 or 7)..")"}}
     or {{"sync","gets places from your base"},{"push","sends your places to your base"},
       {"firstsync CHANNEL","connects to an org for the first time"},{"org NAME","switches to that org"},
       {"orgsync","gets that org's places"},{"orgpush","sends your places for that org to it"},
-      {"importarch","copies places from Arch HUD"},{"importsaga","copies routes from Saga"}}},
+      {"importarch","copies Arch HUD places (see SHIP, step "..(isScr and 6 or 7)..")"},{"importsaga","copies Saga routes (see SHIP, step "..(isScr and 6 or 7)..")"}}},
     {isScr and "Markers" or "Markers and menu",isScr and "World markers" or "World markers and the menu",250,{
       {"markers on","shows your places in the world"},{"markers off","hides them"},
       {"markers count 20","shows the nearest 20 (up to 50)"},{"markers rate 15","updates less often, if your game is slow"},

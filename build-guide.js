@@ -5,7 +5,7 @@
 //   Navigator_Guide_Screen.lua  the same guide, to paste straight into a screen
 // With the local build-sr.js present, also the ScriptRepo files in dist/scriptrepo/.
 const fs = require('fs'), path = require('path');
-const VERSION = 'v1.3';
+const VERSION = 'v1.4';
 const read = f => fs.readFileSync(path.join(__dirname, 'src', 'guide', f), 'utf8').replace(/\r\n/g, '\n');
 const SLOTS = { '-1': 'unit', '-2': 'construct', '-3': 'player', '-4': 'system', '-5': 'library' };
 const makeSlotEntry = name => ({ name, type: { events: [], methods: [] } });
